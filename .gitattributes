@@ -1,0 +1,14 @@
+# Normalise everything to LF in the repo, checked out natively.
+* text=auto
+
+# Batch files MUST keep CRLF. cmd.exe mis-parses LF-only .bat files, and this
+# one is also required to stay pure ASCII (see CLAUDE.md rule 7).
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary — never touch line endings.
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary

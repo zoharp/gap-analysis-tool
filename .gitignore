@@ -1,0 +1,16 @@
+node_modules
+dist
+.vercel
+
+# Secrets — never commit. ANTHROPIC_API_KEY and lead-destination credentials
+# live here locally; on Vercel they are set as Environment Variables.
+.env
+.env.local
+.env.*.local
+
+# Claude Code session state (machine-specific permission allowlists)
+.claude/settings.local.json
+.claude/settings.json
+
+*.log
+.DS_Store

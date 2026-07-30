@@ -275,6 +275,12 @@ explicitly instead of letting it inherit a washed-out grey.
 - **The rate limit is per warm instance.** The in-memory limiter in
   `api/report.js` is friction, not a quota — Vercel runs multiple instances. Move
   the counter to Supabase or Upstash if abuse becomes real.
+- **Reading Vercel CLI output from Python needs an explicit encoding.** `vercel
+  inspect` prints box-drawing characters; `subprocess.run(..., text=True)`
+  decodes as cp1252 on Windows and dies with `UnicodeDecodeError` in a reader
+  thread — the traceback appears but the call just returns empty, so it looks
+  like the CLI told you nothing. Always pass `encoding="utf-8",
+  errors="replace"` (see `vercel()` in `verify_deploy.py`).
 - **The print stylesheet only overrides some tokens.** Anything using a `*-dim`
   fill prints as a heavy ink block on white unless the `@media print` block says
   otherwise — that is why it flattens the `.tone-*` pills to `#fff` and keeps
@@ -363,10 +369,30 @@ the functions exist without spending an Anthropic call) and that `/og.png` is a
 200 PNG. Non-zero exit means the deploy did not land; the batch file says so
 instead of reporting success.
 
-The verifier targets `gapscanner.orcanos.com` when it resolves and falls back to
-the latest ready production URL from `vercel ls`. The custom domain is **not
-wired up yet**, so today it verifies the `*.vercel.app` URL. Pass
-`--url <base>` to check a specific deployment.
+### Which URL is production
+
+**`https://gap-analysis.orcanos.ai` is the live public site.** `verify_deploy.py`
+tries, in order: `--url` if given, then `PUBLIC_DOMAINS`, then the aliases of the
+latest ready production deployment, then the raw deployment URL — taking the
+first that answers 200.
+
+`index.html` still advertises `gapscanner.orcanos.com` as `canonical` and
+`og:url`, and **that domain does not resolve**. Until it exists, LinkedIn and
+Google are being pointed at a dead host. Either add the DNS or repoint
+`index.html` at `gap-analysis.orcanos.ai`; also update `PUBLIC_DOMAINS` in
+`verify_deploy.py` if the canonical domain changes.
+
+### Never verify against the per-deployment URL
+
+The URL `vercel --prod` prints
+(`gap-analysis-tool-<hash>-zohars-projects-….vercel.app`) is covered by **Vercel
+Deployment Protection** and answers `302 → vercel.com/sso-api` to anything
+unauthenticated. Verifying against it looks exactly like a hung deploy: the
+poller reported "no response" for the full 300s while the deploy had in fact
+succeeded. That is why the verifier resolves aliases via `vercel inspect`, does
+**not** follow redirects (following the SSO redirect returns a 200 login page
+with no bundle in it, which is worse than the 302), and treats a protected `/api`
+response as unverified rather than healthy.
 
 Note the entry-bundle hash only covers client code. A change confined to
 `api/*.js` produces an identical hash, so there the `vercel --prod` exit code is

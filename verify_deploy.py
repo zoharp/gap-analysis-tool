@@ -251,8 +251,8 @@ def verify(before, explicit=None):
         # prod_base has already explained a protection wall if that was the
         # cause; this covers "nothing reachable at all".
         print("\n*** WARNING: no reachable production URL to verify. ***")
-        print(f"*** {CUSTOM_DOMAIN} does not resolve, and no alias of the ***")
-        print("*** latest production deployment answered 200. ***")
+        print(f"*** None of {', '.join(PUBLIC_DOMAINS)} answered, and no alias ***")
+        print("*** of the latest production deployment answered 200 either. ***")
         print("*** Check `vercel ls` and Vercel -> Settings -> Domains, ***")
         print("*** or re-run with:  python verify_deploy.py --url <url> ***")
         return 1

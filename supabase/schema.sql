@@ -34,6 +34,15 @@ create table if not exists public.gap_leads (
   company_brief    text,
   brief_confidence text,                    -- 'high' | 'medium' | 'low'
 
+  -- Consent, captured by the tick box on the details step. api/lead.js rejects
+  -- a post without it, so on any row written by the app `consent` is true; the
+  -- column exists to record WHEN it was given and WHICH wording was shown
+  -- (src/data/legal.js → CONSENT_VERSION), which is the part that has to
+  -- survive a later change to the text.
+  consent          boolean not null default false,
+  consent_at       timestamptz,
+  consent_version  text,
+
   score            integer,                 -- 0–100 readiness
   band             text,                    -- e.g. 'Significant gaps'
   audit_risk       integer,                 -- 1–10
@@ -55,6 +64,11 @@ alter table public.gap_leads add column if not exists stage            text;
 alter table public.gap_leads add column if not exists website          text;
 alter table public.gap_leads add column if not exists company_brief    text;
 alter table public.gap_leads add column if not exists brief_confidence text;
+
+-- v3.1.2 — consent record.
+alter table public.gap_leads add column if not exists consent         boolean not null default false;
+alter table public.gap_leads add column if not exists consent_at      timestamptz;
+alter table public.gap_leads add column if not exists consent_version text;
 
 -- Backfill session_id on any pre-existing rows, then enforce the constraint the
 -- upsert depends on. Both statements are safe to re-run.
@@ -93,6 +107,86 @@ drop trigger if exists gap_leads_touch_trg on public.gap_leads;
 create trigger gap_leads_touch_trg
   before update on public.gap_leads
   for each row execute function public.gap_leads_touch();
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Rate limiting  (api/_guard.js → limit())
+--
+-- Vercel runs several instances of a function, so an in-memory counter is not a
+-- ceiling: it is one bucket per warm lambda and scaling defeats it. These rows
+-- are the shared counter. One row per key, one fixed window per row, and the
+-- whole increment-and-test happens inside gap_rate_hit() so two concurrent
+-- requests cannot both read "5 of 6".
+--
+-- Keys are namespaced by the caller: `report:ip:…`, `report:dom:acme.com`,
+-- `report:global:day`, `lead:ip:…`, `enrich:site:…`.
+-- ─────────────────────────────────────────────────────────────────────────────
+create table if not exists public.gap_rate_limits (
+  key          text        primary key,
+  window_start timestamptz not null default now(),
+  count        integer     not null default 0
+);
+
+create index if not exists gap_rate_limits_window_idx
+  on public.gap_rate_limits (window_start);
+
+-- Takes [{ "key": "...", "window": <seconds>, "max": <n> }, …], increments each
+-- bucket, and returns the FIRST key that went over its ceiling (null = allow).
+-- Buckets before the offending one are still incremented; a request that is
+-- rejected has therefore consumed the cheaper quotas too, which is the correct
+-- direction to fail in.
+create or replace function public.gap_rate_hit(p_buckets jsonb)
+returns text
+language plpgsql
+as $$
+declare
+  b        jsonb;
+  v_key    text;
+  v_window integer;
+  v_max    integer;
+  v_count  integer;
+begin
+  -- Anything but an array is a caller bug, and jsonb_array_elements would raise
+  -- on it. Allow the request rather than 500-ing the endpoint over a counter.
+  if p_buckets is null or jsonb_typeof(p_buckets) <> 'array' then
+    return null;
+  end if;
+
+  -- Opportunistic housekeeping, on roughly one call in a hundred. Cheaper than
+  -- a cron job for a table that is only ever a few thousand rows.
+  if random() < 0.01 then
+    delete from public.gap_rate_limits where window_start < now() - interval '2 days';
+  end if;
+
+  for b in select value from jsonb_array_elements(p_buckets) loop
+    v_key    := b ->> 'key';
+    v_window := coalesce((b ->> 'window')::integer, 3600);
+    v_max    := coalesce((b ->> 'max')::integer, 10);
+    continue when v_key is null or v_key = '' or v_max <= 0;
+
+    insert into public.gap_rate_limits as t (key, window_start, count)
+    values (v_key, now(), 1)
+    on conflict (key) do update
+       set count = case
+                     when now() - t.window_start >= make_interval(secs => v_window) then 1
+                     else t.count + 1
+                   end,
+           window_start = case
+                     when now() - t.window_start >= make_interval(secs => v_window) then now()
+                     else t.window_start
+                   end
+    returning t.count into v_count;
+
+    if v_count > v_max then
+      return v_key;
+    end if;
+  end loop;
+
+  return null;
+end $$;
+
+-- Written only by the serverless functions with the service_role key, which
+-- bypasses RLS. Enabled with no policies, exactly like gap_leads.
+alter table public.gap_rate_limits enable row level security;
 
 -- ── Row level security ──────────────────────────────────────────────────────
 -- RLS on with NO policies: the anon key can do nothing at all. Writes happen

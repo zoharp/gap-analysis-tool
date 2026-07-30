@@ -1,5 +1,26 @@
 [
   {
+    "version": "3.1.2",
+    "date": "2026-07-29",
+    "changes": [
+      "✨ **Terms must be accepted before the assessment starts** - a required tick box on the details step records acceptance of the Terms of Use and Privacy Policy, consent to store the answers and follow up, and an explicit acknowledgement that the tool is not a regulatory audit, certification, or legal advice and cannot be relied on for a submission.",
+      "✨ **Consent is stored with the lead** - three new `gap_leads` columns (`consent`, `consent_at`, `consent_version`) record that it was given, when, and which wording was on screen, so a later change to the text cannot rewrite what an old row agreed to.",
+      "✨ **Shared rate limiting across instances** - the per-lambda in-memory counters are replaced by `gap_rate_limits` + `gap_rate_hit()` in Supabase, so a quota is now a real ceiling rather than one bucket per warm instance. Every limit is env-tunable without a deploy.",
+      "✨ **Per-organisation and global quotas** - reports and leads are capped per email domain per day (free consumer providers exempt), website lookups are capped per target site, and both AI endpoints have an absolute daily ceiling that bounds the Anthropic bill however the traffic is shaped.",
+      "✨ **Disposable inboxes rejected** - a throwaway-mail domain gets a clear message asking for a work address; consumer providers such as gmail.com are still accepted.",
+      "✨ **Origin check on the two AI endpoints** - `/api/report` and `/api/enrich` refuse a request that declares an origin which is not ours, derived from the request host so preview deployments and localhost need no configuration.",
+      "🐛 **Fixed every lead with a website being silently discarded** - `api/lead.js` used the real `website` field as its honeypot, so supplying a URL (which the form actively encourages) made the endpoint return 200 and drop the lead. The honeypot is now a hidden field of its own.",
+      "🔄 **Saved sessions from before this release are dropped** - the localStorage key moved to `v3`, because a resumed session with no consent recorded could never be delivered."
+    ]
+  },
+  {
+    "version": "3.1.1",
+    "date": "2026-07-29",
+    "changes": [
+      "✨ **The app version is shown in the footer** - `v3.1.1` sits beside the copyright on every screen, injected by vite from `package.json`, so there is no second copy to keep in step and you can tell which build a prospect is looking at."
+    ]
+  },
+  {
     "version": "3.1.0",
     "date": "2026-07-29",
     "changes": [

@@ -1,4 +1,5 @@
 import OrcanosLogo from "./OrcanosLogo.jsx";
+import { LEGAL_LINKS } from "../data/legal.js";
 
 /**
  * Site-wide footer, mirroring orcanos.com. The disclaimer sentence is load-
@@ -6,13 +7,10 @@ import OrcanosLogo from "./OrcanosLogo.jsx";
  * stays on every screen. orcanos.com has no standalone cookie-policy page; its
  * footer "Cookies Settings" entry opens the consent widget, so we point at the
  * cookies section of the privacy policy instead.
+ *
+ * The link list lives in src/data/legal.js because the consent checkbox on the
+ * details step links to the same two documents.
  */
-const LINKS = [
-  { label: "Terms of Use", href: "https://www.orcanos.com/orcanos-terms-of-use" },
-  { label: "Privacy Policy", href: "https://www.orcanos.com/privacy-policy" },
-  { label: "Cookies", href: "https://www.orcanos.com/privacy-policy#cookies" },
-];
-
 export default function SiteFooter() {
   return (
     <footer className="site-foot">
@@ -35,9 +33,15 @@ export default function SiteFooter() {
         </div>
 
         <div className="site-foot-bar">
-          <span className="site-foot-copy">&copy; 2026 Orcanos Ltd.</span>
+          <span className="site-foot-copy">
+            &copy; 2026 Orcanos Ltd.
+            {/* Injected by vite from package.json, so it cannot drift from the
+                released version. Worth having on screen: it is the fastest way
+                to tell which build a prospect (or a bug report) is looking at. */}
+            <span className="site-foot-ver num">v{__APP_VERSION__}</span>
+          </span>
           <nav className="site-foot-links" aria-label="Legal">
-            {LINKS.map((l) => (
+            {LEGAL_LINKS.map((l) => (
               <a key={l.label} href={l.href} target="_blank" rel="noreferrer">
                 {l.label}
               </a>

@@ -1,7 +1,11 @@
 // Resume-in-place persistence. Replaces the old access-code system: nobody has
 // to write down "ALPHA1234" to come back to a 90-second assessment.
 
-const KEY = "orcanos_gap_scanner_v2";
+// Bumped to v3 with the consent checkbox: a session saved before it existed has
+// no acceptance recorded, and the server now rejects a lead without one. Better
+// to drop those half-finished sessions than to resume one that can never be
+// delivered.
+const KEY = "orcanos_gap_scanner_v3";
 
 export function load() {
   try {

@@ -40,6 +40,9 @@ landed by the time the questions start.
 | `website` | `text` | The URL the prospect supplied, if any. |
 | `company_brief` | `text` | Markdown brief produced by `/api/enrich` from that website. |
 | `brief_confidence` | `text` | `high` / `medium` / `low` — the model's confidence in its own reading. |
+| `consent` | `boolean` not null, default `false` | Terms + privacy accepted on the details step. `api/lead.js` **rejects a post without it**, so every app-written row is `true`. |
+| `consent_at` | `timestamptz` | When the box was ticked, from the client clock. `created_at` is the server's own record. |
+| `consent_version` | `text` | Which wording was shown — `CONSENT_VERSION` in [`src/data/legal.js`](src/data/legal.js). This is the column that matters if the text ever changes. |
 | `score` | `integer` | 0–100 readiness. Null until `stage = 'completed'`. |
 | `band` | `text` | e.g. `Significant gaps`. |
 | `audit_risk` | `integer` | 1–10. |
@@ -70,6 +73,37 @@ on update, so you can tell when an assessment was finished versus started.
 
 ---
 
+## `public.gap_rate_limits`
+
+The shared abuse counter behind `limit()` in [`api/_guard.js`](api/_guard.js).
+It exists because Vercel runs **several instances** of each function, so the
+in-memory maps this replaced were one bucket per warm lambda — scaling alone
+defeated them.
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | `text` primary key | Namespaced by caller: `report:ip:…`, `report:dom:acme.com`, `report:global:day`, `lead:ip:…`, `lead:dom:…`, `enrich:site:…`. |
+| `window_start` | `timestamptz` | Start of the current fixed window. Reset when the window lapses. |
+| `count` | `integer` | Hits so far in this window. |
+
+`public.gap_rate_hit(p_buckets jsonb) returns text` takes
+`[{ "key": …, "window": <seconds>, "max": <n> }, …]`, increments every bucket and
+returns the **first key over its ceiling** (`null` means allow). The
+increment-and-test is one statement per bucket inside the function, so two
+concurrent requests cannot both read "5 of 6". Rows older than two days are
+swept on roughly one call in a hundred, which is cheaper than a cron job.
+
+RLS is enabled with no policies, same as `gap_leads`. If Supabase is not
+configured — local `vercel dev` — `limit()` degrades to an in-memory map with
+the same interface, and says so in the log.
+
+Ceilings are env-tunable without a deploy: `MAX_REPORTS_PER_IP_HOUR`,
+`MAX_REPORTS_PER_DOMAIN_DAY`, `MAX_REPORTS_PER_DAY`, `MAX_LEADS_PER_IP_HOUR`,
+`MAX_LEADS_PER_DOMAIN_DAY`, `MAX_ENRICH_PER_IP_HOUR`, `MAX_ENRICH_PER_SITE_DAY`,
+`MAX_ENRICH_PER_DAY`.
+
+---
+
 ## Migrating an existing install
 
 `schema.sql` is safe to re-run. It contains an `alter table ... add column if not
@@ -77,6 +111,12 @@ exists` block plus a `session_id` backfill and constraint guard, so a table
 created from the pre-enrichment version of the file upgrades in place. The five
 columns added in v3.0.0 were `session_id`, `stage`, `website`, `company_brief`,
 `brief_confidence` (plus `updated_at`).
+
+v3.1.2 adds `consent`, `consent_at`, `consent_version` to `gap_leads` and the
+new `gap_rate_limits` table with its `gap_rate_hit()` function. **Re-run
+`schema.sql` before deploying it** — `api/lead.js` writes the three consent
+columns on every post, and Supabase rejects the whole insert on an unknown
+column, so an un-migrated table loses every lead.
 
 ---
 

@@ -97,6 +97,23 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
     § Versioning below. `release_notes.json` is the changelog; skipping an entry
     means the next person cannot tell what shipped when.
 
+12. **Consent is a hard gate, and it is recorded.** The tick box on the details
+    step is required to leave step 1, and `api/lead.js` returns 400 without
+    `consent: true` — so a lead can never be stored without it. The wording
+    lives once in `src/data/legal.js` (`CONSENT_TEXT`, mirrored as live JSX in
+    `Intro.jsx`) and every row stores `consent_version`. **Never edit the
+    wording without bumping `CONSENT_VERSION`**: the version is the only thing
+    that tells us what an old row actually agreed to.
+
+13. **Abuse limits go through `api/_guard.js`, never a local `Map`.** Vercel runs
+    several instances of each function, so a per-process counter is one bucket
+    per warm lambda and scaling alone defeats it — all three routes previously
+    had exactly that. `limit()` writes to `public.gap_rate_limits` via the
+    `gap_rate_hit()` function, which increments and tests atomically, and falls
+    back to memory only when Supabase is unconfigured. The global daily buckets
+    (`report:global:day`, `enrich:global:day`) are the only hard bound on the
+    Anthropic bill; do not remove them.
+
 ---
 
 ## Versioning
@@ -104,21 +121,23 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.0`
+- **App:** `3.1.2`
 
-Bump rules:
+**Bump the patch digit — the third one — and nothing else.** New feature, bug
+fix, styling, schema change: it is a patch. The owner's instruction, from
+v3.1.2 onward. Do not raise the minor or major digit without being asked for it
+explicitly.
 
-| Bump | When |
-|---|---|
-| Patch `0.0.X` | Bug fix, copy tweak, styling |
-| Minor `0.X.0` | New feature — a question, a screen, an endpoint |
-| Major `X.0.0` | Breaking change: a question id renamed, the profile shape changed, or a `gap_leads` column added/changed |
+That does not make breaking changes harmless, it just stops the version number
+carrying the warning. The two that still need care, and now need saying in the
+release note instead:
 
-**Why profile and question changes are major:** both are encoded into share-link
-URLs and stored in `gap_leads.profile` / `.answers`. Changing an id or the shape
-of `profile` invalidates every link already sent and every stored row. v3.0.0 was
-major for exactly this reason — `device_hw`/`samd`/`ivd` became `hw`/`sw`/`hw_sw`
-and `system` became an array.
+- **Question ids and the `profile` shape** are encoded into share-link URLs and
+  stored in `gap_leads.profile` / `.answers`. Renaming an id or changing the
+  shape invalidates every link already sent and every stored row.
+- **A `gap_leads` column change** must ship with `schema.sql` re-run against
+  Supabase *before* the code deploys, or every lead is rejected (see the drift
+  gotcha below).
 
 On every change:
 
@@ -129,6 +148,56 @@ On every change:
    ⚡ performance, 🗑️ removed.
 4. If `gap_leads` changed, update **both** `supabase/schema.sql` (including the
    re-runnable migration block) **and** `SCHEMA.md`.
+
+---
+
+## Abuse protection
+
+All of it lives in `api/_guard.js`. Four layers, each stopping something the
+others do not — read the header comment there before changing any of it.
+
+| Layer | What it stops | Where |
+|---|---|---|
+| Honeypot (`hp`) | Form-filling bots | hidden input in `Intro.jsx`, checked in `api/lead.js` |
+| Consent required | Any post that did not come from our form | `api/lead.js`, 400 without `consent: true` |
+| Origin check | A page on someone else's domain driving our endpoints | `originOk()` on `/api/report` + `/api/enrich` |
+| Counting quotas | Volume, from any source | `limit()` on all three routes |
+
+Deliberate choices, so they do not get "fixed":
+
+- **A missing `Origin`/`Referer` is allowed.** Only a *foreign* one is refused.
+  This is a public marketing asset — silently losing one real prospect to a
+  header quirk costs more than a scripted hit, which the quotas already cap. The
+  allowlist is derived from the request's own `Host`, so preview deployments and
+  `localhost:3000` need no configuration; `ALLOWED_ORIGINS` is the escape hatch.
+- **`/api/lead` has no origin check at all.** It costs nothing to serve, and
+  losing a lead is the one failure this project cannot afford.
+- **Free consumer mail domains are exempt from the per-domain quota.**
+  `gmail.com` is not an organisation; one shared bucket there would lock out
+  unrelated prospects. Disposable inboxes are rejected outright instead.
+- **Quotas are counted after validation** on `/api/report`, so a malformed flood
+  cannot spend a real prospect's allowance.
+
+Every ceiling is an env var, so tuning does not need a deploy:
+
+| Var | Default | Bucket |
+|---|---|---|
+| `MAX_REPORTS_PER_IP_HOUR` | 6 | `report:ip:<ip>` |
+| `MAX_REPORTS_PER_DOMAIN_DAY` | 20 | `report:dom:<email domain>` |
+| `MAX_REPORTS_PER_DAY` | 300 | `report:global:day` — the bill ceiling |
+| `MAX_LEADS_PER_IP_HOUR` | 10 | `lead:ip:<ip>` |
+| `MAX_LEADS_PER_DOMAIN_DAY` | 20 | `lead:dom:<email domain>` |
+| `MAX_ENRICH_PER_IP_HOUR` | 12 | `enrich:ip:<ip>` |
+| `MAX_ENRICH_PER_SITE_DAY` | 12 | `enrich:site:<target host>` — we are the one fetching them |
+| `MAX_ENRICH_PER_DAY` | 500 | `enrich:global:day` |
+| `ALLOWED_ORIGINS` | — | extra hostnames, comma-separated |
+
+At ~$0.09 a report, `MAX_REPORTS_PER_DAY = 300` is a worst case of about $27/day.
+Lower it if that is not an acceptable ceiling.
+
+**The counters need `supabase/schema.sql` re-run** — `gap_rate_limits` plus
+`gap_rate_hit()`. Without Supabase configured the limits still work, but
+per-instance and therefore weakly (`[guard] rate store unavailable` in the log).
 
 ---
 
@@ -156,9 +225,11 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Score bands, peer benchmarks | `src/data/benchmarks.js` |
 | Scoring maths, effort model, share-link codec | `src/lib/scoring.js` |
 | The report prompt | `src/lib/prompt.js` |
-| Model, effort, token cap, rate limit | `api/report.js` |
+| Model, effort, token cap | `api/report.js` |
 | Website scraping, SSRF guard, extraction schema | `api/enrich.js` |
 | Where leads go | `api/lead.js` |
+| Rate limits, quotas, origin check, honeypot, disposable-mail list | `api/_guard.js` |
+| Consent wording + version, legal link URLs | `src/data/legal.js` |
 | Details form + website lookup | `src/screens/Intro.jsx` |
 | The brief side panel | `src/components/CompanyBrief.jsx` |
 | Landing copy | `src/screens/Landing.jsx` |
@@ -317,9 +388,18 @@ explicitly instead of letting it inherit a washed-out grey.
   only a `[lead] NOT DELIVERED` log line to show for it. The `on_conflict=session_id`
   upsert also needs the UNIQUE constraint on `session_id` — without it the second
   post duplicates or errors. Change all three files together.
-- **The rate limit is per warm instance.** The in-memory limiter in
-  `api/report.js` is friction, not a quota — Vercel runs multiple instances. Move
-  the counter to Supabase or Upstash if abuse becomes real.
+- **A honeypot must not share a name with a real field.** `api/lead.js` used
+  `body.website` as its honeypot while the form actively encourages filling the
+  website field in — so every lead that supplied a URL got a cheerful `200` and
+  was thrown away. The honeypot is now a dedicated hidden `hp` field. If you add
+  another trap, grep the payload for the name first.
+- **The rate limit used to be per warm instance.** All three routes kept their
+  own in-memory `Map`, which Vercel's own scaling defeats. They now share
+  `api/_guard.js` → `limit()`, backed by `public.gap_rate_limits`. The memory
+  path survives only as the no-Supabase fallback for `vercel dev`.
+- **`/api/report` now takes `email`, and it must stay out of the prompt.** It is
+  read for exactly one purpose — the per-organisation quota key — and
+  `cleanLead()` deliberately does not pick it up. Rule 3 still holds.
 - **Reading Vercel CLI output from Python needs an explicit encoding.** `vercel
   inspect` prints box-drawing characters; `subprocess.run(..., text=True)`
   decodes as cp1252 on Windows and dies with `UnicodeDecodeError` in a reader

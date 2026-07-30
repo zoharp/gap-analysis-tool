@@ -14,31 +14,22 @@ import { PROFILE_QUESTIONS } from "../src/data/profile.js";
 import { questionsFor } from "../src/data/questions.js";
 import { computeResults } from "../src/lib/scoring.js";
 import { buildReportPrompt } from "../src/lib/prompt.js";
+import {
+  DAY,
+  HOUR,
+  clientIp,
+  emailDomain,
+  envInt,
+  isFreeMailDomain,
+  limit,
+  originOk,
+  tooMany,
+  wrongOrigin,
+} from "./_guard.js";
 
 export const config = { maxDuration: 60 };
 
 const MODEL = "claude-opus-5";
-
-// ── Very small in-memory rate limit ─────────────────────────────────────────
-// Per warm instance only — Vercel may run several, so treat this as friction
-// against casual abuse, not as a hard quota. For a real ceiling put a counter
-// in Supabase or Upstash and check it here.
-const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 6;
-const hits = new Map();
-
-function rateLimited(ip) {
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (list.length >= MAX_PER_WINDOW) {
-    hits.set(ip, list);
-    return true;
-  }
-  list.push(now);
-  hits.set(ip, list);
-  if (hits.size > 5000) hits.clear();
-  return false;
-}
 
 // ── Payload validation: ids only, nothing free-form ─────────────────────────
 function cleanProfile(raw) {
@@ -95,17 +86,14 @@ export default async function handler(req, res) {
     return;
   }
 
-  const ip =
-    (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
-    req.socket?.remoteAddress ||
-    "unknown";
-
-  if (rateLimited(ip)) {
-    res.status(429).json({
-      error: "Too many reports generated from this address. Try again later.",
-    });
+  // This is the expensive endpoint (~$0.09 a call), so it gets the origin check
+  // as well as the quotas.
+  if (!originOk(req)) {
+    wrongOrigin(res);
     return;
   }
+
+  const ip = clientIp(req);
 
   let body = req.body;
   if (typeof body === "string") {
@@ -126,6 +114,37 @@ export default async function handler(req, res) {
   const answers = cleanAnswers(body?.answers, profile);
   if (!answers || Object.keys(answers).length < 4) {
     res.status(400).json({ error: "Not enough answers to generate a report." });
+    return;
+  }
+
+  // ── Quotas ────────────────────────────────────────────────────────────────
+  // Only counted once the payload is known-good, so a malformed flood cannot
+  // spend a real prospect's allowance.
+  //
+  // `body.email` is used for ONE thing: the per-organisation bucket. It is
+  // never passed to cleanLead and never reaches the prompt (rule 3) — only its
+  // domain is hashed into a counter key. Share links carry no email, which is
+  // why that bucket is conditional rather than required.
+  const domain = emailDomain(typeof body?.email === "string" ? body.email : "");
+  const quota = await limit([
+    { key: `report:ip:${ip}`, windowSec: HOUR, max: envInt("MAX_REPORTS_PER_IP_HOUR", 6) },
+    domain && !isFreeMailDomain(domain) && {
+      key: `report:dom:${domain}`,
+      windowSec: DAY,
+      max: envInt("MAX_REPORTS_PER_DOMAIN_DAY", 20),
+    },
+    // Absolute daily ceiling on the Anthropic spend, whatever shape the traffic
+    // arrives in. Raise it deliberately, not reflexively.
+    { key: "report:global:day", windowSec: DAY, max: envInt("MAX_REPORTS_PER_DAY", 300) },
+  ]);
+  if (!quota.ok) {
+    console.warn("[report] rate limited:", quota.key);
+    tooMany(
+      res,
+      quota.key === "report:global:day"
+        ? "The assessment engine is at its daily limit. Your score and findings above are complete - contact us and we will send the written report."
+        : "Too many reports generated from here. Your score and findings above are unaffected. Try again later.",
+    );
     return;
   }
 

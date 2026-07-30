@@ -64,6 +64,10 @@ export default function Results({
         answers,
         hourlyRate: rate,
         lead: { company: lead?.company ?? "", name: lead?.name ?? "" },
+        // Rate-limiting only: /api/report counts reports per email domain and
+        // never lets this value near the prompt. Absent on a share link, which
+        // is why that quota is optional server-side.
+        email: lead?.email ?? "",
         brief: brief?.ok ? brief.markdown : "",
       },
       setReport,

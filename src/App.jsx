@@ -6,13 +6,23 @@ import Intro from "./screens/Intro.jsx";
 import Profile from "./screens/Profile.jsx";
 import Assessment from "./screens/Assessment.jsx";
 import Results from "./screens/Results.jsx";
+import { CONSENT_VERSION } from "./data/legal.js";
 import { PROFILE_QUESTIONS, asArray, profileIsComplete } from "./data/profile.js";
 import { questionsFor } from "./data/questions.js";
 import { decodeState } from "./lib/scoring.js";
 import { submitLead } from "./lib/api.js";
 import { clear, load, save } from "./lib/storage.js";
 
-const EMPTY_LEAD = { name: "", company: "", email: "", url: "" };
+// `consent` / `consentAt` are part of the lead because they are stored with it:
+// what was agreed, and when. Nothing proceeds past step 1 without them.
+const EMPTY_LEAD = {
+  name: "",
+  company: "",
+  email: "",
+  url: "",
+  consent: false,
+  consentAt: "",
+};
 
 // Steps: 0 landing · 1 details · 2 profile · 3 assessment · 4 results
 export default function App() {
@@ -138,6 +148,11 @@ export default function App() {
         companyBrief: brief?.ok ? brief.markdown : "",
         briefConfidence: brief?.ok ? brief.confidence : "",
         source: typeof document !== "undefined" ? document.referrer : "",
+        // The server rejects a post without consent, so this travels on both
+        // the "started" and the "completed" call.
+        consent: lead.consent === true,
+        consentAt: lead.consentAt || "",
+        consentVersion: CONSENT_VERSION,
         ...extra,
       }).catch((err) => {
         // Never let a CRM outage interrupt the assessment.
@@ -178,8 +193,8 @@ export default function App() {
           briefState={briefState}
           setBriefState={setBriefState}
           onSuggestions={applySuggestions}
-          onNext={() => {
-            captureLead({ stage: "started" });
+          onNext={({ hp } = {}) => {
+            captureLead({ stage: "started", hp });
             setStep(2);
           }}
           onBack={() => setStep(0)}

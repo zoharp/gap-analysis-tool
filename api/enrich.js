@@ -17,6 +17,16 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import dns from "node:dns/promises";
+import {
+  DAY,
+  HOUR,
+  clientIp,
+  envInt,
+  limit,
+  originOk,
+  tooMany,
+  wrongOrigin,
+} from "./_guard.js";
 
 export const config = { maxDuration: 60 };
 
@@ -25,20 +35,6 @@ const MAX_BYTES = 400 * 1024;
 const FETCH_TIMEOUT_MS = 7000;
 const MAX_REDIRECTS = 3;
 const MAX_PAGES = 3;
-
-// ── Rate limit (per warm instance — friction, not a quota) ───────────────────
-const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 12;
-const hits = new Map();
-function rateLimited(ip) {
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (list.length >= MAX_PER_WINDOW) return true;
-  list.push(now);
-  hits.set(ip, list);
-  if (hits.size > 5000) hits.clear();
-  return false;
-}
 
 // ── SSRF guard ──────────────────────────────────────────────────────────────
 function ipIsPrivate(ip) {
@@ -322,14 +318,12 @@ export default async function handler(req, res) {
     return;
   }
 
-  const ip =
-    (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
-    req.socket?.remoteAddress ||
-    "unknown";
-  if (rateLimited(ip)) {
-    res.status(429).json({ error: "Too many lookups from this address. Try again later." });
+  if (!originOk(req)) {
+    wrongOrigin(res);
     return;
   }
+
+  const ip = clientIp(req);
 
   let body = req.body;
   if (typeof body === "string") {
@@ -349,6 +343,31 @@ export default async function handler(req, res) {
   // Only add a scheme when there is none at all. Prepending to "file:///…"
   // would turn it into a bogus host and mask the real protocol rejection.
   if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) raw = `https://${raw}`;
+
+  // ── Quotas ────────────────────────────────────────────────────────────────
+  // Three ceilings: per caller, per *target* site — this endpoint makes us the
+  // one fetching someone else's server, so repeatedly pointing it at the same
+  // host would make us the abuser — and an absolute daily cap on the spend.
+  let target = "";
+  try {
+    target = new URL(raw).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    /* assertPublicUrl below produces the real error message */
+  }
+  const quota = await limit([
+    { key: `enrich:ip:${ip}`, windowSec: HOUR, max: envInt("MAX_ENRICH_PER_IP_HOUR", 12) },
+    target && {
+      key: `enrich:site:${target}`,
+      windowSec: DAY,
+      max: envInt("MAX_ENRICH_PER_SITE_DAY", 12),
+    },
+    { key: "enrich:global:day", windowSec: DAY, max: envInt("MAX_ENRICH_PER_DAY", 500) },
+  ]);
+  if (!quota.ok) {
+    console.warn("[enrich] rate limited:", quota.key);
+    tooMany(res, "Too many website lookups just now. Skip this field and continue - it is optional.");
+    return;
+  }
 
   // ── Fetch ────────────────────────────────────────────────────────────────
   const pages = [];

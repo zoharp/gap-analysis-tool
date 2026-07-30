@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import CompanyBrief from "../components/CompanyBrief.jsx";
 import Icon from "../components/Icon.jsx";
 import { enrichCompany } from "../lib/api.js";
+import { PRIVACY_URL, TERMS_URL } from "../data/legal.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const URL_RE = /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/.*)?$/i;
@@ -27,6 +28,9 @@ export default function Intro({
 }) {
   const [errors, setErrors] = useState({});
   const [prefilled, setPrefilled] = useState({});
+  // Honeypot value. Deliberately NOT part of `lead`: it must never be persisted
+  // or resumed, and it is only ever read once, on submit.
+  const [hp, setHp] = useState("");
   const abortRef = useRef(null);
   const lastLookedUp = useRef("");
 
@@ -87,9 +91,21 @@ export default function Intro({
     if (!EMAIL_RE.test(lead.email.trim())) next.email = "Enter a valid work email address.";
     if (lead.url.trim() && !URL_RE.test(lead.url.trim()))
       next.url = "That does not look like a website address.";
+    if (lead.consent !== true)
+      next.consent = "Please accept the terms to continue.";
     setErrors(next);
     if (Object.keys(next).length) return;
-    onNext();
+    onNext({ hp });
+  }
+
+  /** Ticking records the moment of acceptance; unticking withdraws it. */
+  function toggleConsent(checked) {
+    setLead({
+      ...lead,
+      consent: checked,
+      consentAt: checked ? new Date().toISOString() : "",
+    });
+    if (checked && errors.consent) setErrors((p) => ({ ...p, consent: "" }));
   }
 
   const field = (id, label, props = {}) => (
@@ -194,6 +210,59 @@ export default function Intro({
               autoComplete: "email",
               placeholder: "dana@acmemedical.com",
             })}
+
+            {/* Honeypot. Off-screen and out of the tab order, so a human never
+                meets it and a form-filling bot cannot resist it. The name must
+                not collide with a real field - `website` used to serve this
+                purpose and quietly binned every lead that supplied a URL. */}
+            <input
+              className="hp"
+              type="text"
+              name="fax"
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              value={hp}
+              onChange={(e) => setHp(e.target.value)}
+            />
+
+            <div className="field-sep" />
+
+            {/* Consent. The wording is mirrored in src/data/legal.js as
+                CONSENT_TEXT and stamped with CONSENT_VERSION on the stored
+                lead, so we can always say what this person was shown. Change
+                one and you change both. */}
+            <label
+              className={`consent${errors.consent ? " consent-bad" : ""}`}
+              htmlFor="consent"
+            >
+              <input
+                id="consent"
+                type="checkbox"
+                required
+                checked={lead.consent === true}
+                onChange={(e) => toggleConsent(e.target.checked)}
+                aria-invalid={Boolean(errors.consent)}
+                aria-describedby="consent-text"
+              />
+              <span className="consent-text" id="consent-text">
+                I have read and accept the Orcanos{" "}
+                <a href={TERMS_URL} target="_blank" rel="noreferrer">
+                  Terms of Use
+                </a>{" "}
+                and{" "}
+                <a href={PRIVACY_URL} target="_blank" rel="noreferrer">
+                  Privacy Policy
+                </a>
+                , and I consent to Orcanos storing these answers and contacting
+                me about this assessment. I understand the Gap Scanner is a
+                self-reported maturity indicator, not a regulatory audit,
+                certification, or legal advice, and that no reliance may be
+                placed on its output for any regulatory submission or compliance
+                decision.
+              </span>
+            </label>
+            {errors.consent && <span className="err">{errors.consent}</span>}
           </div>
 
           <div className="nav-row">

@@ -10,23 +10,21 @@
 //   HUBSPOT_TOKEN                         → create/update a HubSpot contact
 // ─────────────────────────────────────────────────────────────────────────────
 
+import {
+  DAY,
+  HOUR,
+  clientIp,
+  emailDomain,
+  envInt,
+  isDisposableDomain,
+  isFreeMailDomain,
+  limit,
+  tooMany,
+} from "./_guard.js";
+
 export const config = { maxDuration: 15 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
-
-const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 10;
-const hits = new Map();
-
-function rateLimited(ip) {
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (list.length >= MAX_PER_WINDOW) return true;
-  list.push(now);
-  hits.set(ip, list);
-  if (hits.size > 5000) hits.clear();
-  return false;
-}
 
 const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
@@ -57,6 +55,9 @@ async function toSupabase(lead) {
           website: lead.website || null,
           company_brief: lead.companyBrief || null,
           brief_confidence: lead.briefConfidence || null,
+          consent: lead.consent,
+          consent_at: lead.consentAt || null,
+          consent_version: lead.consentVersion || null,
           score: lead.score,
           band: lead.band,
           audit_risk: lead.auditRisk,
@@ -102,6 +103,10 @@ async function toHubspot(lead) {
       lead.annualCost != null ? String(lead.annualCost) : undefined,
     gap_scanner_weakest: lead.weakest.length ? lead.weakest.join(", ") : undefined,
     gap_scanner_report_url: lead.shareUrl || undefined,
+    // Marketing consent is the field legal will ask for, so it travels with the
+    // contact rather than living only in our own table.
+    gap_scanner_consent: lead.consent ? "true" : "false",
+    gap_scanner_consent_at: lead.consentAt || undefined,
   };
   if (lead.name) {
     const [first, ...rest] = lead.name.split(" ");
@@ -165,14 +170,10 @@ export default async function handler(req, res) {
     return;
   }
 
-  const ip =
-    (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
-    req.socket?.remoteAddress ||
-    "unknown";
-  if (rateLimited(ip)) {
-    res.status(429).json({ error: "Too many submissions. Try again later." });
-    return;
-  }
+  // Deliberately no Origin check here: unlike the two AI endpoints this one
+  // costs nothing to serve, and a header quirk that loses a lead is the one
+  // failure this project cannot afford.
+  const ip = clientIp(req);
 
   let body = req.body;
   if (typeof body === "string") {
@@ -184,15 +185,60 @@ export default async function handler(req, res) {
     }
   }
 
-  // Honeypot: a real user never fills a field they cannot see.
-  if (str(body?.website, 200)) {
-    res.status(200).json({ ok: true });
+  // Honeypot: a hidden field a human never sees, so anything in it is a bot.
+  // It must NOT be `website` — that is a real field the prospect fills in, and
+  // using it here silently discarded every lead that supplied a URL.
+  if (str(body?.hp, 200)) {
+    console.warn("[lead] honeypot tripped from", ip);
+    res.status(200).json({ ok: true }); // lie: a bot learns nothing from this
     return;
   }
 
   const email = str(body?.email, 200).toLowerCase();
   if (!EMAIL_RE.test(email)) {
     res.status(400).json({ error: "Enter a valid work email address." });
+    return;
+  }
+
+  const domain = emailDomain(email);
+  if (isDisposableDomain(domain)) {
+    res.status(400).json({
+      error: "Please use your work email address - we cannot send a report to a temporary inbox.",
+    });
+    return;
+  }
+
+  // Explicit consent is a hard requirement, not a nicety: it is what makes
+  // storing these answers and following up lawful, and the form cannot be
+  // submitted without it, so a missing flag means the post did not come from
+  // our form. That makes it an anti-spam check as much as a legal one.
+  const consent = body?.consent === true;
+  if (!consent) {
+    res.status(400).json({
+      error: "Please accept the terms and privacy policy to continue.",
+    });
+    return;
+  }
+
+  // Two ceilings. The per-IP one stops one machine hammering the form; the
+  // per-email-domain one is the "X submissions from the same company" rule,
+  // and free consumer providers are exempt because gmail.com is not a company.
+  const quota = await limit([
+    { key: `lead:ip:${ip}`, windowSec: HOUR, max: envInt("MAX_LEADS_PER_IP_HOUR", 10) },
+    !isFreeMailDomain(domain) && {
+      key: `lead:dom:${domain}`,
+      windowSec: DAY,
+      max: envInt("MAX_LEADS_PER_DOMAIN_DAY", 20),
+    },
+  ]);
+  if (!quota.ok) {
+    console.warn("[lead] rate limited:", quota.key);
+    tooMany(
+      res,
+      quota.key.startsWith("lead:dom:")
+        ? "We have already had several assessments from your organisation today. Please contact us directly and we will help from there."
+        : "Too many submissions from this connection. Try again later.",
+    );
     return;
   }
 
@@ -218,6 +264,12 @@ export default async function handler(req, res) {
       : [],
     shareUrl: str(body?.shareUrl, 1000),
     source: str(body?.source, 200),
+    // Consent is recorded as given, plus which wording was on screen at the
+    // time (src/data/legal.js → CONSENT_VERSION) and when it was ticked. The
+    // timestamp is trusted only as far as the client is; `receivedAt` is ours.
+    consent,
+    consentAt: str(body?.consentAt, 40),
+    consentVersion: str(body?.consentVersion, 40),
     receivedAt: new Date().toISOString(),
   };
 

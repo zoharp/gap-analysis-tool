@@ -1,0 +1,43 @@
+[
+  {
+    "version": "3.0.0",
+    "date": "2026-07-29",
+    "changes": [
+      "✨ **Website enrichment** — new `/api/enrich` reads the prospect's own site (homepage plus up to two product/about pages) and returns a markdown company brief shown beside the form.",
+      "✨ **Prefilled answers** — company name, contact and the product/stage/size profile questions are pre-answered from the website, each tagged \"from your site\" or \"suggested\" and overridable; blanks only, never overwriting typed input.",
+      "✨ **Details step first** — name, company, email and optional website now open the flow, so the lead is captured before the questions start and an abandoned assessment is still a lead.",
+      "✨ **Part 11 question** — added 21 CFR Part 11 / EU Annex 11 electronic records and signatures, the strongest eQMS justification in the bank and the thing a SharePoint-plus-DocuSign setup fails without knowing.",
+      "✨ **Fragmentation finding** — selecting three or more non-eQMS tools now raises audit risk and is reported as a finding in its own right, since no single system holds the whole evidence trail.",
+      "🔄 **Multi-select quality systems** — \"what runs your quality system today\" accepts several answers and stores an array; DocuSign added as a sixth option.",
+      "🔄 **Device types narrowed to three** — hardware, software, or both. IVD, pharma and non-life-sciences manufacturing removed; product ids are now `hw` / `sw` / `hw_sw`.",
+      "🔄 **Question cap** — `MAX_QUESTIONS = 12` bounds the assessment; profiles that unlock more shed the lowest-weighted questions. Range is now 9–12, was 7–14.",
+      "🔄 **Report gate removed** — the written assessment generates automatically on the results screen, because the lead was already captured at step one.",
+      "🔄 **Lead upsert** — both posts carry one client-generated `session_id` and merge into a single row via `on_conflict`, with a `stage` of `started` or `completed`.",
+      "⚡ **Report inside the timeout** — capping both report tables at the six weakest domains and adding length discipline to the prompt cut generation from 83s / 5,700 output tokens to 37s / 2,437, with the first token at 1.7s. At 83s Vercel's 60s `maxDuration` would have killed the stream mid-report in production.",
+      "⚡ **Faster enrichment** — secondary pages are fetched in parallel rather than sequentially, taking the lookup from 16.2s to 13.6s; the website field sits first so the call runs while the remaining fields are typed.",
+      "🐛 **Schema out of sync with code** — `api/lead.js` wrote five columns (`session_id`, `stage`, `website`, `company_brief`, `brief_confidence`) that `supabase/schema.sql` never declared, and its upsert needed a UNIQUE constraint that did not exist. Every lead would have been rejected by Supabase and lost silently.",
+      "🐛 **No report in dev** — React StrictMode's mount → unmount → remount cycle aborted the only report request while the `startedRef` guard refused to start another; the guard is now released in effect cleanup.",
+      "🐛 **Product misclassification** — a software vendor selling *to* device makers was being labelled a software device manufacturer; the extraction prompt now returns `unknown` for vendors, consultancies, CROs and distributors.",
+      "🐛 **SSRF hardening** — `/api/enrich` fetches a user-supplied URL, so every redirect hop is re-validated against a private-address blocklist after DNS resolution; verified against 17 vectors including cloud metadata at `169.254.169.254`, integer-encoded `2130706433` and `localtest.me`.",
+      "🐛 **Palette drift** — the score ring and domain bars kept a hardcoded blue scale through the brand change; `src/lib/tokens.js` now reads the live CSS custom properties so retheming `:root` retones the charts.",
+      "🔄 **Schema documentation** — added `SCHEMA.md`, and `supabase/schema.sql` is now re-runnable with an in-place migration block for installs created before this release."
+    ]
+  },
+  {
+    "version": "2.0.0",
+    "date": "2026-07-29",
+    "changes": [
+      "✨ **Rebuilt as a public lead-generation tool** — replaces the internal single-file sales instrument (~60 questions across 16 sections, two document uploads, per-section criticality sliders) with a click-only assessment sized for a stranger to finish.",
+      "✨ **Deterministic scoring** — every answer option carries a fixed 0–4 maturity score, so the score, bands, domain findings, cost model and quick wins render with no network call and are comparable between prospects.",
+      "✨ **Lead capture** — `/api/lead` fans out to Supabase, a generic webhook and HubSpot in parallel; all optional, and no failure can block the user's report.",
+      "✨ **Auditor-style report** — one streamed Claude call produces a findings memo addressed to a VP of Quality, quoting the computed score, audit risk and annual cost verbatim so the prose can never contradict the numbers.",
+      "✨ **Derived defaults** — regulations, applicable question set and the manual-hours baseline are all inferred from five profile answers, replacing eight hours-per-week input fields with one optional rate slider.",
+      "✨ **Share links and resume** — results encode into the URL hash with no server lookup, and progress resumes from `localStorage`, replacing the access-code system that lost sessions on refresh.",
+      "🐛 **API key exposed in the browser** — the v1 build inlined the Anthropic key into the public bundle; all model calls now run server-side under `api/`.",
+      "🔄 **No client text reaches the model** — the browser posts id-maps only; the server validates every id against the question bank, drops unknowns and rebuilds the prompt itself.",
+      "🗑️ **Per-answer AI removed** — v1 called Claude on nearly every answer for latency, cost and unpredictable copy; pain statements are now pre-written per option.",
+      "🔄 **Mobile and print** — real stylesheet with a mobile-first layout replacing fixed three-column grids, plus a light-theme print path for PDF export.",
+      "✨ **Local runner** — `run_dev.bat` kills any old server, starts `vercel dev` on :3000 and opens the browser."
+    ]
+  }
+]

@@ -93,6 +93,43 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
    fixes, refactors, running tests and builds — just do them and report. Deploys
    (`vercel --prod`), pushes and anything destructive still stop and ask.
 
+11. **Bump the version and write release notes on every change.** See
+    § Versioning below. `release_notes.json` is the changelog; skipping an entry
+    means the next person cannot tell what shipped when.
+
+---
+
+## Versioning
+
+Single-component project, so there is one version number: `package.json`.
+
+### Current versions (update after every bump)
+- **App:** `3.0.0`
+
+Bump rules:
+
+| Bump | When |
+|---|---|
+| Patch `0.0.X` | Bug fix, copy tweak, styling |
+| Minor `0.X.0` | New feature — a question, a screen, an endpoint |
+| Major `X.0.0` | Breaking change: a question id renamed, the profile shape changed, or a `gap_leads` column added/changed |
+
+**Why profile and question changes are major:** both are encoded into share-link
+URLs and stored in `gap_leads.profile` / `.answers`. Changing an id or the shape
+of `profile` invalidates every link already sent and every stored row. v3.0.0 was
+major for exactly this reason — `device_hw`/`samd`/`ivd` became `hw`/`sw`/`hw_sw`
+and `system` became an array.
+
+On every change:
+
+1. Bump `package.json`.
+2. Update **### Current versions** above.
+3. Prepend an entry to `release_notes.json` — newest first, each line
+   `<icon> **Bold label** — one sentence`. Icons: ✨ added, 🐛 fixed, 🔄 changed,
+   ⚡ performance, 🗑️ removed.
+4. If `gap_leads` changed, update **both** `supabase/schema.sql` (including the
+   re-runnable migration block) **and** `SCHEMA.md`.
+
 ---
 
 ## Running it
@@ -132,6 +169,8 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Orcanos wordmark | `src/components/OrcanosLogo.jsx` (inline SVG) |
 | Legal footer + its links | `src/components/SiteFooter.jsx` |
 | Favicon, `theme-color`, OG tags | `index.html` |
+| Lead table columns | `supabase/schema.sql` **and** `SCHEMA.md` — keep both in step with `api/lead.js` |
+| Changelog | `release_notes.json` (newest entry first) |
 
 `legacy/` holds the v1 single-file app and its docs, for reference only. Nothing
 imports it.
@@ -272,6 +311,12 @@ explicitly instead of letting it inherit a washed-out grey.
 - **Adding a lead destination must never block the user's report.** All
   destinations in `api/lead.js` run through `Promise.allSettled`, and a total
   failure still returns 200 and logs the lead. Keep that property.
+- **`api/lead.js`, `supabase/schema.sql` and `SCHEMA.md` drift silently.** Five
+  columns were once written by the code and absent from the table; Supabase
+  rejects the *whole* insert on an unknown column, so every lead was lost with
+  only a `[lead] NOT DELIVERED` log line to show for it. The `on_conflict=session_id`
+  upsert also needs the UNIQUE constraint on `session_id` — without it the second
+  post duplicates or errors. Change all three files together.
 - **The rate limit is per warm instance.** The in-memory limiter in
   `api/report.js` is friction, not a quota — Vercel runs multiple instances. Move
   the counter to Supabase or Upstash if abuse becomes real.

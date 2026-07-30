@@ -109,6 +109,49 @@ a:hover {
   border-radius: 6px;
 }
 
+/* ── Line icons ──────────────────────────────────────────────────────────── */
+/* Drawn by src/components/Icon.jsx: a 24x24 grid, 1.25px stroke, sized in `em`
+   so the font-size of the wrapper is the size control and nothing here has to
+   know an icon's dimensions. The structure strokes take `currentColor`, so an
+   icon dims with the card it sits in; the one accent detail takes --ic, set
+   inline from the palette tokens. */
+.ic {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.16em;
+  overflow: visible;
+}
+/* A card glyph, sitting in a tile tinted from its own accent tone — which is why
+   the tile is on the SVG and not on a wrapper: --ic is set on the icon itself,
+   so only the icon can mix its own wash and border out of it. */
+.ic-tile {
+  box-sizing: content-box;
+  padding: 9px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ic) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ic) 30%, transparent);
+}
+/* Icons sitting beside a line of text rather than acting as a card glyph. */
+.ic-lg {
+  font-size: 18px;
+}
+.ic-sec {
+  font-size: 19px;
+  color: var(--text-2);
+}
+.ic-dom {
+  font-size: 19px;
+  color: var(--text-3);
+}
+.notice .ic-lg {
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.hint-strong .ic,
+.hero-badge .ic {
+  font-size: 15px;
+}
+
 /* ── Layout ──────────────────────────────────────────────────────────────── */
 .wrap {
   max-width: var(--max);
@@ -417,9 +460,11 @@ h2,
   padding: 20px;
 }
 .feature-icon {
-  font-size: 20px;
-  margin-bottom: 10px;
-  display: block;
+  display: flex;
+  font-size: 22px;
+  line-height: 1;
+  margin-bottom: 14px;
+  color: var(--text-2);
 }
 .feature h3 {
   font-size: 14px;
@@ -505,11 +550,20 @@ h2,
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
 }
 .choice-icon {
-  font-size: 17px;
+  font-size: 21px;
+  line-height: 1;
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 9px;
+  color: var(--text-2);
 }
+.choice.on .choice-icon,
+.choice.suggested .choice-icon {
+  color: var(--accent-2);
+}
+/* Both of these are spans, so they need block to stack — without it the label
+   and its sub run together into one word ("HardwareElectromechanical…"). */
 .choice-label {
+  display: block;
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
@@ -518,6 +572,7 @@ h2,
   color: var(--accent-2);
 }
 .choice-sub {
+  display: block;
   font-size: 11.5px;
   color: var(--text-3);
   margin-top: 3px;
@@ -539,7 +594,8 @@ h2,
   border: 1px solid var(--accent-dim);
   display: grid;
   place-items: center;
-  font-size: 18px;
+  font-size: 22px;
+  color: var(--accent-2);
   flex-shrink: 0;
 }
 .assess-domain {
@@ -1070,7 +1126,7 @@ input::placeholder {
 }
 .md td.status {
   text-align: center;
-  font-size: 17px;
+  font-size: 16px;
   width: 1%;
 }
 
@@ -1211,8 +1267,10 @@ input::placeholder {
   padding: 30px 20px;
 }
 .brief-empty-icon {
-  font-size: 26px;
-  margin-bottom: 10px;
+  font-size: 30px;
+  line-height: 1;
+  margin-bottom: 12px;
+  color: var(--accent);
 }
 .brief-empty h3 {
   margin-bottom: 8px;
@@ -1517,6 +1575,38 @@ input::placeholder {
   }
   .site-foot-logo {
     color: #652aa5;
+  }
+  /* Line icons: the dark-theme structure colours are far too light for paper,
+     and so are the accent tones. Ink the outlines, then retone every accent to
+     a print-safe equivalent — the tone is an inline custom property, so only an
+     !important rule can override it. Retone by `data-tone`, not by icon name,
+     so a new icon needs no entry here. */
+  .assess-icon,
+  .choice-icon,
+  .feature-icon,
+  .brief-empty-icon,
+  .ic-sec,
+  .ic-dom,
+  .ic-lg {
+    color: #3d3454;
+  }
+  .ic[data-tone="violet"] {
+    --ic: #6b3fb0 !important;
+  }
+  .ic[data-tone="orange"] {
+    --ic: #a9620f !important;
+  }
+  .ic[data-tone="amber"] {
+    --ic: #8f6a09 !important;
+  }
+  .ic[data-tone="green"] {
+    --ic: #0e6f54 !important;
+  }
+  .ic[data-tone="cyan"] {
+    --ic: #0c6673 !important;
+  }
+  .ic[data-tone="red"] {
+    --ic: #a5283a !important;
   }
   /* The tone pills use dark *-dim fills, which print as ink-heavy blocks.
      Keep the coloured text and border, drop the fill. */

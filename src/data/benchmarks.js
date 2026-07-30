@@ -62,7 +62,7 @@ export const BANDS = [
     label: "Broadly controlled",
     tone: "blue",
     verdict:
-      "Core processes are in place. Remaining risk is concentrated in the linkages between them — traceability, effectiveness and currency.",
+      "Core processes are in place. Remaining risk is concentrated in the linkages between them - traceability, effectiveness and currency.",
   },
   {
     id: "strong",

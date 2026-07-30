@@ -1,21 +1,23 @@
+import Icon from "../components/Icon.jsx";
+
 const FEATURES = [
   {
-    icon: "\u{1F3AF}",
+    icon: "target",
     title: "A score, not a sales pitch",
     body: "Every answer carries a fixed maturity weighting. The result is the same whoever runs it, and it is comparable over time.",
   },
   {
-    icon: "\u{1F50E}",
+    icon: "docSearch",
     title: "The findings an auditor would raise",
-    body: "Each gap is mapped to the clause it sits under — ISO 13485 §4.2.4, 21 CFR 820.100, MDR Annex II — and what you would be asked to produce.",
+    body: "Each gap is mapped to the clause it sits under - ISO 13485 §4.2.4, 21 CFR 820.100, MDR Annex II - and what you would be asked to produce.",
   },
   {
-    icon: "\u{23F1}\u{FE0F}",
+    icon: "stopwatch",
     title: "Ninety seconds, all clicks",
     body: "Eleven questions, no typing, no document uploads. Skip nothing and you are done before your coffee cools.",
   },
   {
-    icon: "\u{1F4C4}",
+    icon: "memo",
     title: "A memo you can forward",
     body: "You get a written assessment addressed to a VP of Quality, not a lead-gen brochure. Print it, send it, take it into a board meeting.",
   },
@@ -37,14 +39,14 @@ export default function Landing({ onStart }) {
       <section className="hero">
         <div className="wrap">
           <div className="hero-badge">
-            <span aria-hidden="true">⚡</span> Free · No call required · No credit card
+            <Icon name="bolt" /> Free · No call required · No credit card
           </div>
           <h1>
             How audit-ready are you, <span className="accent">really?</span>
           </h1>
           <p className="lead">
             Answer eleven questions about how your quality system actually works
-            today — not how the SOP says it works — and get a scored gap
+            today - not how the SOP says it works - and get a scored gap
             analysis with the specific findings an auditor would raise, mapped
             to the clauses they sit under.
           </p>
@@ -66,7 +68,7 @@ export default function Landing({ onStart }) {
               <b>13</b> quality domains scored
             </span>
             <span className="hero-meta-item">
-              Score shown <b>before</b> any email
+              <b>No</b> gate on the report
             </span>
           </div>
         </div>
@@ -76,7 +78,7 @@ export default function Landing({ onStart }) {
         {FEATURES.map((f) => (
           <div className="feature" key={f.title}>
             <span className="feature-icon" aria-hidden="true">
-              {f.icon}
+              <Icon name={f.icon} className="ic-tile" />
             </span>
             <h3>{f.title}</h3>
             <p>{f.body}</p>

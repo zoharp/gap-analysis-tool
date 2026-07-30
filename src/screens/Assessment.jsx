@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Icon from "../components/Icon.jsx";
 import { questionsFor } from "../data/questions.js";
 
 export default function Assessment({ profile, answers, setAnswers, onDone, onBack }) {
@@ -62,7 +63,7 @@ export default function Assessment({ profile, answers, setAnswers, onDone, onBac
 
       <div className="assess-head">
         <div className="assess-icon" aria-hidden="true">
-          {q.icon}
+          <Icon name={q.icon} />
         </div>
         <div>
           <div className="assess-domain">{q.domain}</div>
@@ -102,7 +103,7 @@ export default function Assessment({ profile, answers, setAnswers, onDone, onBac
         </button>
         <div className="row">
           <span className="tiny kbd-hint" style={{ marginRight: 4 }}>
-            Press 1–{q.options.length}
+            Press 1-{q.options.length}
           </span>
           {answeredAll && (
             <button className="btn btn-primary" onClick={onDone}>
@@ -113,7 +114,7 @@ export default function Assessment({ profile, answers, setAnswers, onDone, onBac
       </div>
 
       <p className="tiny" style={{ marginTop: 26 }}>
-        Answer honestly — the report is only as useful as the input, and nothing
+        Answer honestly - the report is only as useful as the input, and nothing
         here is shared until you choose to share it.
       </p>
     </div>

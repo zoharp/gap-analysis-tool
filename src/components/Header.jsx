@@ -7,7 +7,7 @@ export default function Header({ step, progress, onHome }) {
     <>
       <header className="hdr no-print">
         <div className="hdr-in">
-          <button className="logo" onClick={onHome} aria-label="Orcanos Gap Scanner — start over">
+          <button className="logo" onClick={onHome} aria-label="Orcanos Gap Scanner - start over">
             <OrcanosLogo className="logo-mark" height={19} />
             <span className="logo-rule" aria-hidden="true" />
             <span className="logo-sub">Gap Scanner</span>

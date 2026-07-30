@@ -1,3 +1,4 @@
+import Icon from "./Icon.jsx";
 import Markdown from "./Markdown.jsx";
 
 /**
@@ -9,13 +10,13 @@ export default function CompanyBrief({ state, brief, onRetry }) {
     return (
       <aside className="brief brief-empty" aria-live="polite">
         <div className="brief-empty-icon" aria-hidden="true">
-          🌐
+          <Icon name="globe" />
         </div>
         <h3 className="h3">Company brief</h3>
         <p className="tiny">
           Add your website above and we will read it before you start. You will
           get a short regulatory brief here, and the questions that follow get
-          pre-filled from what we find — so there is less for you to answer.
+          pre-filled from what we find - so there is less for you to answer.
         </p>
       </aside>
     );
@@ -39,7 +40,7 @@ export default function CompanyBrief({ state, brief, onRetry }) {
         <div className="skel skel-line" style={{ width: "76%" }} />
         <p className="tiny" style={{ marginTop: 16 }}>
           Fetching your homepage and a couple of product pages. This takes a few
-          seconds — you can start filling in the form meanwhile.
+          seconds - you can start filling in the form meanwhile.
         </p>
       </aside>
     );
@@ -49,7 +50,7 @@ export default function CompanyBrief({ state, brief, onRetry }) {
     return (
       <aside className="brief" aria-live="polite">
         <div className="brief-head">
-          <span aria-hidden="true">⚠️</span>
+          <Icon name="risk" className="ic-lg" />
           <span className="sec-title" style={{ margin: 0 }}>
             Could not read that site
           </span>
@@ -59,7 +60,7 @@ export default function CompanyBrief({ state, brief, onRetry }) {
             "We could not read that website. It may block automated readers or render entirely in the browser."}
         </p>
         <p className="tiny" style={{ marginBottom: 14 }}>
-          No problem — this step is optional. Carry on and answer the questions
+          No problem - this step is optional. Carry on and answer the questions
           yourself; the assessment is exactly as accurate either way.
         </p>
         {onRetry && (
@@ -79,7 +80,7 @@ export default function CompanyBrief({ state, brief, onRetry }) {
   return (
     <aside className="brief" aria-live="polite">
       <div className="brief-head">
-        <span aria-hidden="true">🌐</span>
+        <Icon name="globe" className="ic-lg" />
         <span className="sec-title" style={{ margin: 0 }}>
           {brief.company || brief.host}
         </span>
@@ -108,7 +109,7 @@ export default function CompanyBrief({ state, brief, onRetry }) {
 
       <p className="tiny brief-caveat">
         Generated from your public website, so treat it as a starting point
-        rather than fact — anything we got wrong is yours to correct as you go.
+        rather than fact - anything we got wrong is yours to correct as you go.
       </p>
     </aside>
   );

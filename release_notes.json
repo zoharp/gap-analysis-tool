@@ -1,5 +1,24 @@
 [
   {
+    "version": "3.1.0",
+    "date": "2026-07-29",
+    "changes": [
+      "✨ **A drawn icon set replaces every emoji** - thin-contour line icons on a 24px grid, structure in the inherited text colour and one detail in a palette tone, so the page carries colour without an emoji font deciding how it looks.",
+      "✨ **Report status cells are drawn dots** - the red/amber/green table cells render as ring-and-core icons instead of emoji circles, and print as thin rings rather than blocks of ink.",
+      "🔄 **Em dashes are gone from the copy** - all user-facing text uses plain hyphens, and both the report and the website-brief prompts now forbid em and en dashes.",
+      "🐛 **Fixed the landing page claiming the score comes before any email** - the email is collected at step 1, so the line now says what is actually true: there is no gate on the report.",
+      "🐛 **Fixed profile option labels running into their subtitles** - both were inline spans, so every choice read \"HardwareElectromechanical...\"."
+    ]
+  },
+  {
+    "version": "3.0.1",
+    "date": "2026-07-29",
+    "changes": [
+      "🔄 **The company brief now talks to you** - the website brief is written in the second person (\"what you do\", \"your regulatory footprint\") instead of describing the reader in the third person, because the prospect is the one reading it.",
+      "🔄 **Brief fencing updated** - the report prompt now states that \"you\" inside `<website_brief>` means the assessed company, so the second-person voice cannot be read as an instruction to the model."
+    ]
+  },
+  {
     "version": "3.0.0",
     "date": "2026-07-29",
     "changes": [

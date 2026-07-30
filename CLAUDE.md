@@ -104,7 +104,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.0.0`
+- **App:** `3.1.0`
 
 Bump rules:
 

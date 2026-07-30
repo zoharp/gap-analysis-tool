@@ -176,7 +176,7 @@ export default async function handler(req, res) {
     console.error("[report] generation failed:", err?.message || err);
     if (res.headersSent && res.writableEnded === false) {
       res.write(
-        "\n\n_The report was interrupted. Your score and findings above are complete and unaffected — reload to try the written assessment again._",
+        "\n\n_The report was interrupted. Your score and findings above are complete and unaffected - reload to try the written assessment again._",
       );
       res.end();
     } else {

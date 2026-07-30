@@ -1,6 +1,15 @@
 // Minimal markdown renderer tuned for the report format we ask Claude for:
 // ## headings, bullets, **bold**, and pipe tables with 🔴🟡🟢 status cells.
 // Renders progressively — half a table streams in without breaking layout.
+//
+// The status emoji are what the prompt asks the model for (one character, hard
+// to get wrong mid-stream) but they are NOT what we render: each maps to a drawn
+// dot from the icon set, so the table matches the rest of the page and prints as
+// a thin ring rather than a solid blob of ink.
+
+import Icon from "./Icon.jsx";
+
+const STATUS_DOT = { "🔴": "dotRed", "🟡": "dotAmber", "🟢": "dotGreen" };
 
 function inline(text) {
   const parts = [];
@@ -48,10 +57,10 @@ function Table({ lines }) {
           {body.map((row, ri) => (
             <tr key={ri}>
               {row.map((cell, ci) => {
-                const status = /^[🔴🟡🟢]$/u.test(cell);
+                const dot = STATUS_DOT[cell.trim()];
                 return (
-                  <td key={ci} className={status ? "status" : undefined}>
-                    {inline(cell)}
+                  <td key={ci} className={dot ? "status" : undefined}>
+                    {dot ? <Icon name={dot} /> : inline(cell)}
                   </td>
                 );
               })}

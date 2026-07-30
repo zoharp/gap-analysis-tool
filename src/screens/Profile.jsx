@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import CompanyBrief from "../components/CompanyBrief.jsx";
+import Icon from "../components/Icon.jsx";
 import {
   PROFILE_QUESTIONS,
   REGULATIONS,
@@ -65,16 +66,16 @@ export default function Profile({
       <h2 style={{ marginBottom: 10 }}>What are we assessing?</h2>
       <p className="lead" style={{ marginBottom: 22, maxWidth: "58ch" }}>
         Your answers decide which regulations we hold you to and which parts of
-        the assessment are relevant — so nobody gets asked about post-market
+        the assessment are relevant - so nobody gets asked about post-market
         vigilance while they are still in feasibility.
       </p>
 
       {anyPrefilled && (
         <div className="notice" role="status">
-          <span aria-hidden="true">✨</span>
+          <Icon name="spark" className="ic-lg" />
           <div>
             <b>We pre-filled some answers from your website.</b> They are marked{" "}
-            <span className="prefill-tag prefill-tag-inline">suggested</span> —
+            <span className="prefill-tag prefill-tag-inline">suggested</span> -
             check each one and click a different option if we got it wrong.
           </div>
         </div>
@@ -123,7 +124,7 @@ export default function Profile({
                           </span>
                         )}
                         <span className="choice-icon" aria-hidden="true">
-                          {o.icon}
+                          <Icon name={o.icon} />
                         </span>
                         <span className="choice-label">{o.label}</span>
                         <span className="choice-sub">{o.sub}</span>

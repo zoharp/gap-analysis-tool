@@ -17,19 +17,19 @@ export const PROFILE_QUESTIONS = [
         id: "hw",
         label: "Hardware",
         sub: "Electromechanical, implantable, disposable, instrument",
-        icon: "\u{1FA7A}",
+        icon: "chip",
       },
       {
         id: "sw",
         label: "Software",
         sub: "SaMD, digital health, mobile or cloud application",
-        icon: "\u{1F4BB}",
+        icon: "app",
       },
       {
         id: "hw_sw",
         label: "Hardware and software",
         sub: "Device with embedded firmware or a companion app",
-        icon: "\u{1F9E9}",
+        icon: "chipApp",
       },
     ],
   },
@@ -38,20 +38,20 @@ export const PROFILE_QUESTIONS = [
     label: "Where are you in the product lifecycle?",
     hint: "Determines whether we assess design controls, post-market, or both.",
     options: [
-      { id: "predev", label: "Pre-development", sub: "Concept, feasibility, funding", icon: "\u{1F331}" },
-      { id: "development", label: "In development", sub: "Design, V&V, design transfer", icon: "\u{1F527}" },
+      { id: "predev", label: "Pre-development", sub: "Concept, feasibility, funding", icon: "sprout" },
+      { id: "development", label: "In development", sub: "Design, V&V, design transfer", icon: "gear" },
       {
         id: "submission",
         label: "Preparing submission",
         sub: "510(k), CE mark, PMA, certification audit",
-        icon: "\u{1F4CB}",
+        icon: "clipboard",
       },
-      { id: "market_one", label: "On market — one product", sub: "Shipping a single product family", icon: "\u{1F4E6}" },
+      { id: "market_one", label: "On market - one product", sub: "Shipping a single product family", icon: "box" },
       {
         id: "market_many",
-        label: "On market — multiple products",
+        label: "On market - multiple products",
         sub: "Several families and/or sites",
-        icon: "\u{1F3ED}",
+        icon: "layers",
       },
     ],
   },
@@ -60,25 +60,25 @@ export const PROFILE_QUESTIONS = [
     label: "How many people work at the company?",
     hint: "Sets the labour-cost baseline for the manual-effort estimate.",
     options: [
-      { id: "s1", label: "1 – 20", sub: "Early stage", icon: "\u{1F464}" },
-      { id: "s2", label: "21 – 50", sub: "Scaling", icon: "\u{1F465}" },
-      { id: "s3", label: "51 – 200", sub: "Established", icon: "\u{1F3E2}" },
-      { id: "s4", label: "201 – 500", sub: "Multi-team", icon: "\u{1F3E2}" },
-      { id: "s5", label: "500+", sub: "Enterprise", icon: "\u{1F30D}" },
+      { id: "s1", label: "1-20", sub: "Early stage", icon: "person" },
+      { id: "s2", label: "21-50", sub: "Scaling", icon: "people" },
+      { id: "s3", label: "51-200", sub: "Established", icon: "building" },
+      { id: "s4", label: "201-500", sub: "Multi-team", icon: "buildings" },
+      { id: "s5", label: "500+", sub: "Enterprise", icon: "globe" },
     ],
   },
   {
     id: "system",
     label: "What runs your quality system today?",
-    hint: "Pick everything that applies — most companies run more than one.",
+    hint: "Pick everything that applies - most companies run more than one.",
     multi: true,
     options: [
-      { id: "paper", label: "Paper and binders", sub: "Wet signatures, physical files", icon: "\u{1F4C1}" },
-      { id: "files", label: "Files and email", sub: "Word, Excel, shared drive, email approvals", icon: "\u{1F4E7}" },
-      { id: "cloud_docs", label: "SharePoint or Google Drive", sub: "Cloud storage with process on top", icon: "\u{2601}\u{FE0F}" },
-      { id: "general_tools", label: "Jira, Confluence, Monday", sub: "General-purpose tools", icon: "\u{1F9E9}" },
-      { id: "esign", label: "DocuSign or similar", sub: "E-signature tool for approvals", icon: "\u{270D}\u{FE0F}" },
-      { id: "eqms", label: "A dedicated eQMS", sub: "Purpose-built quality platform", icon: "\u{2705}" },
+      { id: "paper", label: "Paper and binders", sub: "Wet signatures, physical files", icon: "binder" },
+      { id: "files", label: "Files and email", sub: "Word, Excel, shared drive, email approvals", icon: "envelope" },
+      { id: "cloud_docs", label: "SharePoint or Google Drive", sub: "Cloud storage with process on top", icon: "cloud" },
+      { id: "general_tools", label: "Jira, Confluence, Monday", sub: "General-purpose tools", icon: "blocks" },
+      { id: "esign", label: "DocuSign or similar", sub: "E-signature tool for approvals", icon: "signature" },
+      { id: "eqms", label: "A dedicated eQMS", sub: "Purpose-built quality platform", icon: "shieldCheck" },
     ],
   },
   {
@@ -86,35 +86,35 @@ export const PROFILE_QUESTIONS = [
     label: "When is your next audit, inspection or submission?",
     hint: "Drives the urgency rating on your report.",
     options: [
-      { id: "lt3", label: "Within 3 months", sub: "Already on the calendar", icon: "\u{1F6A8}" },
-      { id: "m3_6", label: "3 – 6 months", sub: "Approaching", icon: "\u{23F3}" },
-      { id: "m6_12", label: "6 – 12 months", sub: "Planning window", icon: "\u{1F4C5}" },
-      { id: "none", label: "Nothing scheduled", sub: "No date set yet", icon: "\u{1F5D3}\u{FE0F}" },
-      { id: "never", label: "We have never been audited", sub: "First one still ahead", icon: "\u{2753}" },
+      { id: "lt3", label: "Within 3 months", sub: "Already on the calendar", icon: "alarm" },
+      { id: "m3_6", label: "3-6 months", sub: "Approaching", icon: "hourglass" },
+      { id: "m6_12", label: "6-12 months", sub: "Planning window", icon: "calendar" },
+      { id: "none", label: "Nothing scheduled", sub: "No date set yet", icon: "calendarBlank" },
+      { id: "never", label: "We have never been audited", sub: "First one still ahead", icon: "question" },
     ],
   },
 ];
 
 // ── Metadata ────────────────────────────────────────────────────────────────
 export const PRODUCT_META = {
-  hw: { label: "Medical device — hardware", software: false, hardware: true },
-  sw: { label: "Medical device — software (SaMD)", software: true, hardware: false },
-  hw_sw: { label: "Medical device — hardware and software", software: true, hardware: true },
+  hw: { label: "Medical device - hardware", software: false, hardware: true },
+  sw: { label: "Medical device - software (SaMD)", software: true, hardware: false },
+  hw_sw: { label: "Medical device - hardware and software", software: true, hardware: true },
 };
 
 export const STAGE_META = {
   predev: { label: "Pre-development", onMarket: false },
   development: { label: "In development", onMarket: false },
   submission: { label: "Preparing submission", onMarket: false },
-  market_one: { label: "On market — one product", onMarket: true },
-  market_many: { label: "On market — multiple products", onMarket: true },
+  market_one: { label: "On market - one product", onMarket: true },
+  market_many: { label: "On market - multiple products", onMarket: true },
 };
 
 export const SIZE_META = {
-  s1: { label: "1–20 employees", baseHours: 9, defaultRate: 55 },
-  s2: { label: "21–50 employees", baseHours: 16, defaultRate: 58 },
-  s3: { label: "51–200 employees", baseHours: 32, defaultRate: 62 },
-  s4: { label: "201–500 employees", baseHours: 60, defaultRate: 68 },
+  s1: { label: "1-20 employees", baseHours: 9, defaultRate: 55 },
+  s2: { label: "21-50 employees", baseHours: 16, defaultRate: 58 },
+  s3: { label: "51-200 employees", baseHours: 32, defaultRate: 62 },
+  s4: { label: "201-500 employees", baseHours: 60, defaultRate: 68 },
   s5: { label: "500+ employees", baseHours: 105, defaultRate: 75 },
 };
 
@@ -129,8 +129,8 @@ export const SYSTEM_META = {
 
 export const DEADLINE_META = {
   lt3: { label: "Within 3 months", urgency: 4 },
-  m3_6: { label: "3–6 months", urgency: 3 },
-  m6_12: { label: "6–12 months", urgency: 2 },
+  m3_6: { label: "3-6 months", urgency: 3 },
+  m6_12: { label: "6-12 months", urgency: 2 },
   none: { label: "Nothing scheduled", urgency: 1 },
   never: { label: "Never been audited", urgency: 3 },
 };

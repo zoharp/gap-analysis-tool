@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import Icon from "../components/Icon.jsx";
 import ScoreRing from "../components/ScoreRing.jsx";
 import Markdown from "../components/Markdown.jsx";
 import { computeResults, encodeState } from "../lib/scoring.js";
@@ -96,7 +97,7 @@ export default function Results({
     <div className="wrap sec">
       <div className="eyebrow">Step 4 of 4 · Your result</div>
       <h2 style={{ marginBottom: 6 }}>
-        {lead?.company ? `${lead.company} — ` : ""}compliance readiness
+        {lead?.company ? `${lead.company} - ` : ""}compliance readiness
       </h2>
       <p className="muted" style={{ marginBottom: 24 }}>
         {r.summary.product} · {r.summary.stage} · {r.summary.size}
@@ -181,7 +182,7 @@ export default function Results({
         <div className="tile">
           <div className="tile-label">Weakest area</div>
           <div className="tile-value" style={{ fontSize: 17, lineHeight: 1.3 }}>
-            {r.weakest[0]?.domain ?? "—"}
+            {r.weakest[0]?.domain ?? "-"}
           </div>
           <div className="tile-note">{r.weakest[0]?.pct ?? 0}% maturity</div>
         </div>
@@ -200,7 +201,7 @@ export default function Results({
 
       {r.fragmentation.verdict === "fragmented" && !r.fragmentation.hasEqms && (
         <div className="notice notice-warn" style={{ marginBottom: 14 }}>
-          <span aria-hidden="true">⚠️</span>
+          <Icon name="risk" className="ic-lg" />
           <div>
             <b>
               Your quality system spans {r.fragmentation.count} separate tools, none
@@ -215,11 +216,11 @@ export default function Results({
 
       {/* ── Domain breakdown ───────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="sec-title">Where the risk sits — weakest first</div>
+        <div className="sec-title">Where the risk sits - weakest first</div>
         {r.sortedDomains.map((d) => (
           <div className="dom" key={d.id}>
             <div className="dom-top">
-              <span aria-hidden="true">{d.icon}</span>
+              <Icon name={d.icon} className="ic-dom" />
               <span className="dom-name">{d.domain}</span>
               <span className="dom-pct" style={{ color: riskColor(d.pct) }}>
                 {d.pct}%
@@ -251,7 +252,7 @@ export default function Results({
           Derived from your answers, not from a form you filled in:{" "}
           <b style={{ color: "var(--text-2)" }}>{r.effort.hoursPerWeek} hrs/week</b> × 46
           working weeks × ${r.effort.rate}/hr blended. Domains you scored well on
-          contribute nothing — only the gaps generate effort.
+          contribute nothing - only the gaps generate effort.
         </p>
 
         {r.effort.lines.length > 0 && (
@@ -285,7 +286,7 @@ export default function Results({
 
       {/* ── Quick wins ─────────────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="sec-title">Do these three things first — no budget required</div>
+        <div className="sec-title">Do these three things first - no budget required</div>
         {r.weakest.map((d, i) => (
           <div className="action" key={d.id}>
             <span className="action-n">{i + 1}</span>
@@ -301,9 +302,7 @@ export default function Results({
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="spread" style={{ marginBottom: 18 }}>
           <div className="row">
-            <span className="logo-mark" aria-hidden="true">
-              ⚡
-            </span>
+            <Icon name="memo" className="ic-sec" />
             <span className="sec-title" style={{ margin: 0 }}>
               Auditor's assessment
             </span>
@@ -320,7 +319,7 @@ export default function Results({
             <p className="err">{reportError}</p>
             <p className="tiny" style={{ marginTop: 8 }}>
               Your score, findings and quick wins above are complete and
-              unaffected — they are calculated locally and do not depend on this
+              unaffected - they are calculated locally and do not depend on this
               step.
             </p>
           </>

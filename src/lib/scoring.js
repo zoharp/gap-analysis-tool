@@ -76,7 +76,7 @@ export function effortModel(domains, profile, hourlyRate) {
  */
 function auditRisk(overall, profile) {
   const urgency = DEADLINE_META[profile.deadline]?.urgency ?? 2;
-  const maturityRisk = (100 - overall) / 10; // 0–10
+  const maturityRisk = (100 - overall) / 10; // 0-10
   const frag = fragmentation(profile);
   const fragPenalty = frag.verdict === "fragmented" && !frag.hasEqms ? 0.7 : 0;
   const blended = maturityRisk * 0.75 + urgency * 0.9 + fragPenalty;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import CompanyBrief from "../components/CompanyBrief.jsx";
+import Icon from "../components/Icon.jsx";
 import { enrichCompany } from "../lib/api.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
@@ -48,7 +49,7 @@ export default function Intro({
       if (err.name === "AbortError") return null;
       return { ok: false, reason: "We could not reach that website." };
     });
-    if (!result) return; // aborted — a newer lookup is running
+    if (!result) return; // aborted - a newer lookup is running
 
     if (!result.ok) {
       setBrief(result);
@@ -122,7 +123,7 @@ export default function Intro({
       <h2 style={{ marginBottom: 10 }}>Who are we assessing?</h2>
       <p className="lead" style={{ marginBottom: 30, maxWidth: "58ch" }}>
         So we can address the report to you and tailor it to your product. Four
-        fields, one of them optional — then it is all clicking from here.
+        fields, one of them optional - then it is all clicking from here.
       </p>
 
       <div className="split">
@@ -134,7 +135,7 @@ export default function Intro({
             <label className="field">
               <span className="field-label">
                 Company website
-                <span className="field-optional">optional — but do add it</span>
+                <span className="field-optional">optional - but do add it</span>
               </span>
               <div className="url-row">
                 <input
@@ -169,9 +170,10 @@ export default function Intro({
               </div>
               {errors.url && <span className="err">{errors.url}</span>}
               <span className="tiny hint-strong" id="url-hint">
-                💡 Add this and your assessment gets noticeably more accurate — we
-                read your site, work out which regulations apply to your product,
-                and pre-fill the next step so you have less to answer.
+                <Icon name="bulb" /> Add this and your assessment gets noticeably
+                more accurate - we read your site, work out which regulations
+                apply to your product, and pre-fill the next step so you have
+                less to answer.
               </span>
             </label>
 
@@ -199,7 +201,7 @@ export default function Intro({
               ← Back
             </button>
             <button className="btn btn-primary" type="submit">
-              {briefState === "ready" ? "Continue — mostly pre-filled →" : "Continue →"}
+              {briefState === "ready" ? "Continue - mostly pre-filled →" : "Continue →"}
             </button>
           </div>
 

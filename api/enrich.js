@@ -280,29 +280,35 @@ ${body}
 
 Produce two things.
 
-**1. Structured fields.** Infer them from the text only. Where the site does not support a conclusion, use "unknown" (or an empty string for the text fields) rather than guessing — a wrong prefill is worse than a blank one, because the user may not correct it.
+**1. Structured fields.** Infer them from the text only. Where the site does not support a conclusion, use "unknown" (or an empty string for the text fields) rather than guessing - a wrong prefill is worse than a blank one, because the user may not correct it.
 
-- product: what kind of medical device THEY THEMSELVES MANUFACTURE. hw = physical device with no software of its own; sw = software only, i.e. SaMD, digital health, a mobile or cloud application that is itself the regulated device; hw_sw = a physical device containing firmware or shipping with a companion app. Use "unknown" if they are not a device manufacturer — a software vendor, consultancy, CRO, contract manufacturer, distributor or service provider selling *to* medical device companies is "unknown", however much regulatory language their site uses. Selling software to regulated companies is not the same as your product being a regulated device. Also use "unknown" if you cannot tell whether software is part of their device.
+- product: what kind of medical device THEY THEMSELVES MANUFACTURE. hw = physical device with no software of its own; sw = software only, i.e. SaMD, digital health, a mobile or cloud application that is itself the regulated device; hw_sw = a physical device containing firmware or shipping with a companion app. Use "unknown" if they are not a device manufacturer - a software vendor, consultancy, CRO, contract manufacturer, distributor or service provider selling *to* medical device companies is "unknown", however much regulatory language their site uses. Selling software to regulated companies is not the same as your product being a regulated device. Also use "unknown" if you cannot tell whether software is part of their device.
 - stage: predev = concept or pre-seed; development = actively designing, no clearance yet; submission = explicitly preparing or awaiting 510(k)/CE/PMA/certification; market_one = selling one product family; market_many = several product families or multiple sites.
 - size: s1 = 1-20 people, s2 = 21-50, s3 = 51-200, s4 = 201-500, s5 = 500+. Infer from team pages, office counts, funding stage or explicit statements. unknown if there is no signal.
 - contactName: only if the site clearly names a quality, regulatory or executive contact. Do not use a generic "info@" or a blog author.
 - confidence: high only if the site states its product category and market status plainly.
 
-**2. A markdown brief** in the "markdown" field, for a human to read next to a form. Use exactly these headings and keep the whole thing under 320 words:
+**2. A markdown brief** in the "markdown" field, for a human to read next to a form.
 
-## What they do
+**Voice - this matters.** The person reading it works at ${host}. You are talking *to* them about their own company, so write in the second person: "you", "your device", "your submission". Never "they", "the company", or the company name in the third person. It should read like an analyst summarising back what they understood, not like a dossier written about someone who is not in the room. Be direct and factual, never flattering.
+
+**Punctuation:** never use an em dash or en dash. Use a plain hyphen, a comma or a full stop.
+
+Use exactly these headings and keep the whole thing under 320 words:
+
+## What you do
 Two or three sentences, plain language.
 
-## Regulatory footprint
-Which frameworks their product category and stated markets imply — ISO 13485, FDA 21 CFR 820 / QMSR, 21 CFR Part 11, EU MDR, IEC 62304, IEC 62366, ISO 14971. Say which are implied by evidence on the site versus which are likely but unconfirmed. Do not assert a certification unless the site claims it.
+## Your regulatory footprint
+Which frameworks your product category and stated markets imply - ISO 13485, FDA 21 CFR 820 / QMSR, 21 CFR Part 11, EU MDR, IEC 62304, IEC 62366, ISO 14971. Say which are implied by evidence on your site versus which are likely but unconfirmed. Do not assert a certification unless the site claims it.
 
-## Signals we picked up
-Three to five bullets, each tied to something actually on the site — claimed certifications, clearances, target markets, hiring, product lines, quality-system mentions.
+## What we picked up
+Three to five bullets, each tied to something actually on the site - claimed certifications, clearances, target markets, hiring, product lines, quality-system mentions. Address the reader: "Your site states…", "You are hiring…".
 
 ## What we could not tell
-Two or three bullets naming the gaps that matter for a compliance assessment, so the reader knows what to confirm.
+Two or three bullets naming the gaps that matter for a compliance assessment, so the reader knows what to confirm about their own setup - "we could not tell whether you…".
 
-Write it for the company's own quality lead to read. Do not include marketing adjectives from the site, do not speculate beyond the evidence, and never state a regulatory status the site does not support.`;
+Write it for the company's own quality lead to read. Do not include marketing adjectives from the site, do not speculate beyond the evidence, and never state a regulatory status the site does not support. If something is unclear, say you could not tell - do not soften it into a compliment.`;
 }
 
 // ── Handler ─────────────────────────────────────────────────────────────────
@@ -392,7 +398,7 @@ export default async function handler(req, res) {
     res.status(200).json({
       ok: false,
       reason:
-        "There was not enough readable text on that site to build a brief — it may be script-rendered.",
+        "There was not enough readable text on that site to build a brief - it may be script-rendered.",
     });
     return;
   }

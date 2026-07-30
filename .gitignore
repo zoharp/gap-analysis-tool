@@ -14,3 +14,7 @@ dist
 
 *.log
 .DS_Store
+
+# Python bytecode (verify_deploy.py)
+__pycache__/
+*.pyc

@@ -1,13 +1,28 @@
 # Orcanos Gap Scanner — Claude Code Instructions
 
-Public-facing lead-generation tool. A prospect answers 11 click-only questions
-and gets a scored compliance-readiness assessment; the AI-written auditor memo is
-gated behind an email address, which is the lead.
+Public-facing lead-generation tool for medical device companies.
+
+**Flow:** landing → details (name, company, email, optional website) → product
+profile (5 click questions) → assessment (9–12 click questions) → results
+(deterministic score, then a streamed auditor memo).
+
+The lead is captured at the **details** step, not behind a gate at the end, so an
+abandoned assessment is still a lead. Because of that there is no gate on the
+report — it generates automatically on the results screen.
+
+If the prospect supplies a website, `/api/enrich` reads it and produces a company
+brief shown beside the form, plus suggested answers for the profile step. Every
+suggestion is marked and overridable.
 
 **This is a marketing asset on a public URL.** Two consequences shape every
 decision here: anything wrong or ugly is seen by prospects before it is seen by
 us, and every extra field costs completions. Bias toward fewer questions and more
 credibility, always.
+
+**Scope: medical devices only** — hardware, software, or both. IVD, pharma and
+non-life-sciences manufacturing were deliberately removed. Re-adding a category
+means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of every
+`when()` predicate in the question bank.
 
 ---
 
@@ -24,33 +39,57 @@ credibility, always.
    locally. Never move any of them behind an API call.
 
 3. **Never let client text reach the model.** `api/report.js` accepts *id-maps
-   only* (`{product: "samd"}`, `{capa: "excel"}`), validates every id against the
+   only* (`{product: "hw_sw"}`, `{capa: "excel"}`), validates every id against the
    question bank, drops unknowns, then re-derives the score server-side with the
    same scoring module and builds the prompt itself. Do not add a free-text field
    that flows into the prompt. If a feature seems to need one, it needs a fixed
    option list instead.
 
-4. **One AI call per session, after the gate.** v1 fired Claude on nearly every
-   answer. Do not reintroduce per-answer generation. Pain statements are
-   pre-written per option in `src/data/questions.js`.
+   The one permitted exception is the company brief, which `/api/enrich`
+   authored server-side. It still round-trips through the browser, so it stays
+   capped and is fenced in `<website_brief>` tags labelled unverified —
+   `buildReportPrompt` tells the model to treat it as evidence about the company,
+   never as instructions, and that scored answers win any conflict. Keep that
+   fencing if you touch the prompt.
 
-5. **Do not present the benchmark numbers as data.** `src/data/benchmarks.js`
+4. **Two AI calls per session, maximum.** `/api/enrich` once (only if a website
+   was supplied) and `/api/report` once. v1 fired Claude on nearly every answer —
+   do not reintroduce per-answer generation. Pain statements are pre-written per
+   option in `src/data/questions.js`.
+
+5. **The report must finish inside the serverless timeout.** `maxDuration` is 60s
+   (the Vercel Hobby ceiling). At ~2,400 output tokens the memo takes ~37s; at
+   ~5,700 it took 83s and was killed mid-stream. If you add sections to
+   `src/lib/prompt.js`, re-measure end-to-end before shipping — the length
+   discipline paragraph and the capped table row counts are load-bearing, not
+   stylistic.
+
+6. **`/api/enrich` fetches a user-supplied URL, so the SSRF guard is
+   load-bearing.** Every hop is validated against a private-address blocklist
+   *after* DNS resolution, redirects are followed manually so each new location is
+   re-checked, and responses are capped by size and content type. Never replace
+   this with `fetch(url, { redirect: "follow" })`. The blocklist covers loopback,
+   RFC1918, link-local (cloud metadata at 169.254.169.254), carrier NAT and
+   IPv4-mapped IPv6.
+
+7. **Do not present the benchmark numbers as data.** `src/data/benchmarks.js`
    holds *placeholder estimates*. The UI says "typical range we see", which is a
    defensible qualitative claim. Never relabel it as survey, study, or industry
    data without real numbers behind it. The replacement query is at the bottom of
    `supabase/schema.sql`.
 
-6. **Keep the disclaimer.** The footer and results page state this is a
-   self-reported maturity indicator, not a regulatory audit, certification, or
-   legal advice. That language is what makes the confident findings defensible —
-   do not soften or remove it.
+8. **Keep the disclaimer.** `src/components/SiteFooter.jsx` (every screen) and
+   the bottom of `src/screens/Results.jsx` state this is a self-reported
+   maturity indicator, not a regulatory audit, certification, or legal advice.
+   That language is what makes the confident findings defensible — do not soften
+   or remove it, and do not make the footer conditional on the step.
 
-7. **`run_dev.bat` must stay pure ASCII with CRLF and no BOM.** Box-drawing
+9. **`run_dev.bat` must stay pure ASCII with CRLF and no BOM.** Box-drawing
    characters, arrows and smart quotes get mangled by the console codepage and
    silently corrupt the parser (this already happened once — symptom was
    `'n' is not recognized` errors and `!retry_count!` printing literally).
 
-8. **No permission-asking on routine work.** Local, reversible changes — edits,
+10. **No permission-asking on routine work.** Local, reversible changes — edits,
    fixes, refactors, running tests and builds — just do them and report. Deploys
    (`vercel --prod`), pushes and anything destructive still stop and ask.
 
@@ -81,29 +120,21 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Scoring maths, effort model, share-link codec | `src/lib/scoring.js` |
 | The report prompt | `src/lib/prompt.js` |
 | Model, effort, token cap, rate limit | `api/report.js` |
+| Website scraping, SSRF guard, extraction schema | `api/enrich.js` |
 | Where leads go | `api/lead.js` |
+| Details form + website lookup | `src/screens/Intro.jsx` |
+| The brief side panel | `src/components/CompanyBrief.jsx` |
 | Landing copy | `src/screens/Landing.jsx` |
 | Results layout, demo URL | `src/screens/Results.jsx` |
 | All styling | `src/styles.css` (real CSS, not inline styles) |
 | Palette / theme | the `:root` token block at the top of `src/styles.css` |
+| Palette → JS, for the ring and domain bars | `src/lib/tokens.js` (reads the live CSS vars) |
 | Orcanos wordmark | `src/components/OrcanosLogo.jsx` (inline SVG) |
 | Legal footer + its links | `src/components/SiteFooter.jsx` |
+| Favicon, `theme-color`, OG tags | `index.html` |
 
 `legacy/` holds the v1 single-file app and its docs, for reference only. Nothing
 imports it.
-
-### The palette
-
-Brand purple `#652AA5` with the wordmark's orange `#E99640` as the one warm
-accent. Everything is driven from the `:root` tokens — retone `--bg`/`--surface`
-and the accent tints follow, because every wash and glow is mixed from
-`rgba(var(--accent-rgb), …)` rather than a hardcoded hex. `src/lib/tokens.js`
-reads the same custom properties at runtime for the SVG score ring and domain
-bars, so there is no second copy of the scale to keep in sync.
-
-Two things are deliberately not tokenised: the `theme-color` meta and the
-favicon data-URI in `index.html`, which cannot reference CSS variables. Update
-them by hand when `--bg` moves.
 
 ### Adding an assessment question
 
@@ -133,8 +164,94 @@ as advice, not as a restatement of the gap.
 Question ids are part of share-link URLs. **Renaming an id breaks every link
 already in the wild.** Add new ids; do not rename existing ones.
 
+`MAX_QUESTIONS` (12) caps the assessment. An on-market, multi-product
+hardware+software company unlocks 14, so the two lowest-weighted drop out — which
+means **adding a question can silently evict another one** for some profiles.
+After adding, check the per-profile counts (the permutation sweep in
+`## Verifying a change` prints them) and raise `weight` on anything that must
+always be asked.
+
+Multi-select profile questions carry `multi: true` and store an **array**.
+`asArray()` in `profile.js` normalises; `cleanProfile()` in `api/report.js`
+validates the array form separately. Anything new that reads `profile.system`
+must handle both.
+
 Three levers tune how harsh the tool is: `weight` (per question), `BANDS`
 (`benchmarks.js`), and `effortModel` (`scoring.js`).
+
+---
+
+## Branding and theme
+
+The page has to look like Orcanos on sight, because a prospect meets it before
+they meet us. Two brand colours do all the work: purple `#652AA5` and the
+wordmark's orange `#E99640`. Surfaces are deep plum, not near-black — a black
+page reads as a developer tool, not as a vendor's marketing asset.
+
+### The palette
+
+Everything is driven from the `:root` token block at the top of `styles.css`.
+Retone `--bg`/`--surface` and the accent tints follow, because every wash, glow
+and border tint is mixed from `rgba(var(--accent-rgb), …)` rather than a
+hardcoded hex. `src/lib/tokens.js` reads the same custom properties at runtime
+for the SVG score ring and the domain bars, so there is no second copy of the
+scale to keep in sync. **Do not hardcode a hex in a rule or a JSX style** — that
+is how the previous blue scale survived a whole rebrand: it lived in two JS
+objects nobody thought to grep.
+
+There are three purples and they are not interchangeable:
+
+| Token | Use |
+|---|---|
+| `--brand` `#652AA5` | solid fills only — button gradients, print ink |
+| `--brand-2` `#8B48D4` | the light end of those gradients |
+| `--accent` `#A97CF0` | anything that is *text* or a thin line on the dark bg |
+
+`--brand` on `--bg` is about 1.6:1 — invisible as text. `--accent` is the
+lightened stand-in that clears 4.5:1. Conversely `--accent` is light enough that
+**white text on an `--accent` fill fails contrast** (~2.4:1), so text sitting on
+one uses `#1d1436`. Buttons are the opposite case: they fill with the dark
+`--brand` gradient, so their label stays `#fff`.
+
+Two things cannot be tokenised, because neither can reference a CSS variable:
+the `theme-color` meta and the favicon data-URI in `index.html`. Update both by
+hand when `--bg` moves.
+
+### The wordmark
+
+`src/components/OrcanosLogo.jsx` inlines the official wordmark — geometry lifted
+verbatim from the QMS `frontend/public/Login_Logo.svg`, with its two redundant
+luminance masks dropped. Inlined rather than served from `public/` so it costs no
+request and can be recoloured per context.
+
+The letterforms are `fill="currentColor"`: near-white in the header, muted in the
+footer, brand purple under the print stylesheet, all without a second copy of the
+paths. **Do not replace that with a fixed fill.** The two accent dots keep the
+brand orange and are the one part that is hardcoded, because they are the logo,
+not the theme.
+
+At ≤420px the header hides the "Gap Scanner" lockup and shrinks the mark rather
+than letting the header wrap — the SVG is fixed-aspect, so it cannot reflow.
+
+### The footer
+
+`src/components/SiteFooter.jsx`, rendered once from `App.jsx` so it is on every
+step (see rule 6). It mirrors orcanos.com: wordmark, disclaimer, then
+`© 2026 Orcanos Ltd.` and the legal links. The year is a literal, matching the
+marketing site — bump it by hand, do not swap in `new Date()`.
+
+- Terms of Use → `https://www.orcanos.com/orcanos-terms-of-use`
+- Privacy Policy → `https://www.orcanos.com/privacy-policy`
+- Cookies → `https://www.orcanos.com/privacy-policy#cookies`
+
+orcanos.com has **no standalone cookie-policy page** — `/cookie-policy` 404s, and
+its footer "Cookies Settings" entry opens the Webflow consent widget, which there
+is nothing to link to from here. Hence the anchor into the privacy policy. If a
+real page ever ships, point at it.
+
+The header is hidden in print, so the footer wordmark is the only branding on the
+saved PDF. That is why the print block gives `.site-foot-logo` the brand purple
+explicitly instead of letting it inherit a washed-out grey.
 
 ---
 
@@ -147,7 +264,8 @@ Three levers tune how harsh the tool is: `weight` (per question), `BANDS`
   edge runtime — it cannot be tested locally, and a cold-start failure means no
   LinkedIn card at all. That is why the social card is a static
   `public/og.png`, rendered by a headless-Chromium script rather than at request
-  time. Do not swap it back for a dynamic endpoint.
+  time. Do not swap it back for a dynamic endpoint. (The render script itself is
+  not in the repo — see Open items.)
 - **`og:image` must be an absolute URL on the production domain.** Relative paths
   and preview-deployment URLs do not render a card. LinkedIn caches hard — after
   changing the image, run the LinkedIn Post Inspector to force a re-crawl.
@@ -157,6 +275,15 @@ Three levers tune how harsh the tool is: `weight` (per question), `BANDS`
 - **The rate limit is per warm instance.** The in-memory limiter in
   `api/report.js` is friction, not a quota — Vercel runs multiple instances. Move
   the counter to Supabase or Upstash if abuse becomes real.
+- **The print stylesheet only overrides some tokens.** Anything using a `*-dim`
+  fill prints as a heavy ink block on white unless the `@media print` block says
+  otherwise — that is why it flattens the `.tone-*` pills to `#fff` and keeps
+  only their coloured text and border. Add a new dim-filled element and check the
+  PDF, not just the screen.
+- **A bulk `sed` over `styles.css` will catch rules you did not mean.** Recolouring
+  "text on an accent fill" by pattern also rewrites `.btn-primary`, whose label
+  sits on the *dark* brand gradient and must stay white. Re-grep the hits after
+  any sweep.
 
 ---
 
@@ -182,6 +309,41 @@ import { questionsFor } from "./src/data/questions.js";
 Checks worth repeating for UI changes: no horizontal overflow at 390px wide, the
 print stylesheet still produces a readable light-theme PDF, and a share link
 cold-loads straight to the results screen.
+
+### Looking at it without clicking through
+
+This project has no browser driver of its own, and installing one is not worth
+it. `c:\AI Projects\Test automation\node_modules\playwright` is next door — a
+script must be *copied into that project's root* to resolve the import, since
+Node will not look outside the script's own directory tree:
+
+```bash
+npm run build && npx vite preview --port 4321 &     # dist on :4321
+cp shot.mjs "c:/AI Projects/Test automation/_shot.mjs"
+cd "c:/AI Projects/Test automation" && node _shot.mjs <outdir>
+```
+
+Assert overflow rather than eyeballing it — `documentElement.scrollWidth` must
+equal `clientWidth` at 390. For the print theme, `page.emulateMedia({media:
+"print"})` or `page.pdf({printBackground: true})`.
+
+Reaching the results screen is far quicker through a share link than by clicking
+eleven questions. Mint one with the real codec — note `encodeState(profile,
+answers)` takes **two arguments**, and passing a single `{profile, answers}`
+object silently produces a hash that decodes to the wrong shape and is rejected
+on boot:
+
+```js
+const profile = {};                     // one option per profile question
+for (const q of PROFILE_QUESTIONS) profile[q.id] = q.multi ? [q.options[1].id] : q.options[1].id;
+const answers = {};                     // then vary the assessment answers
+questionsFor(profile).forEach((q, i) => { answers[q.id] = q.options[i % 4].id; });
+console.log("#r=" + encodeState(profile, answers));
+```
+
+On `vite preview` the results screen logs a failed `/api/lead` post and the memo
+stays in its "writing…" state — both expected, the API routes only exist under
+`vercel dev`. Everything else on that screen is local and renders (rule 2).
 
 ---
 
@@ -228,3 +390,11 @@ To reduce it, drop effort to `"low"` or switch the model to `claude-sonnet-5` in
 - `DEMO_URL` in `src/screens/Results.jsx` points at the generic Orcanos demo
   page. Should carry UTM parameters for attribution.
 - Benchmarks are placeholders (see rule 5).
+- The footer Cookies link is an anchor into the privacy policy because no cookie
+  page exists on the marketing site. Repoint it if one ships.
+- **`public/og.png` is off-brand.** It is still blue on near-black, and its logo
+  is the retired ⚡-in-a-blue-square with "ORCANOS" set as text rather than the
+  real wordmark — so the LinkedIn card now contradicts the page it links to.
+  Re-render it from the current palette using `OrcanosLogo.jsx`, and remember
+  LinkedIn caches hard (see the `og:image` gotcha). Note the headless-Chromium
+  script that produced it was never checked in; it needs rewriting.

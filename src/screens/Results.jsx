@@ -75,7 +75,13 @@ export default function Results({
         setReportState("error");
       });
 
-    return () => ctl.abort();
+    return () => {
+      ctl.abort();
+      // Release the guard so a remount can restart. Without this, React's
+      // StrictMode mount → unmount → remount cycle aborts the only request and
+      // then refuses to start another, so no report ever arrives in dev.
+      startedRef.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

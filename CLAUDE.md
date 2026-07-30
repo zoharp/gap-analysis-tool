@@ -85,9 +85,25 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Landing copy | `src/screens/Landing.jsx` |
 | Results layout, demo URL | `src/screens/Results.jsx` |
 | All styling | `src/styles.css` (real CSS, not inline styles) |
+| Palette / theme | the `:root` token block at the top of `src/styles.css` |
+| Orcanos wordmark | `src/components/OrcanosLogo.jsx` (inline SVG) |
+| Legal footer + its links | `src/components/SiteFooter.jsx` |
 
 `legacy/` holds the v1 single-file app and its docs, for reference only. Nothing
 imports it.
+
+### The palette
+
+Brand purple `#652AA5` with the wordmark's orange `#E99640` as the one warm
+accent. Everything is driven from the `:root` tokens — retone `--bg`/`--surface`
+and the accent tints follow, because every wash and glow is mixed from
+`rgba(var(--accent-rgb), …)` rather than a hardcoded hex. `src/lib/tokens.js`
+reads the same custom properties at runtime for the SVG score ring and domain
+bars, so there is no second copy of the scale to keep in sync.
+
+Two things are deliberately not tokenised: the `theme-color` meta and the
+favicon data-URI in `index.html`, which cannot reference CSS variables. Update
+them by hand when `--bg` moves.
 
 ### Adding an assessment question
 
@@ -172,8 +188,27 @@ cold-loads straight to the results screen.
 ## Deploying
 
 ```bash
-vercel --prod
+deploy.bat           # build -> commit -> push -> vercel --prod -> verify live
+vercel --prod        # deploy only, no commit and no verification
 ```
+
+`deploy.bat` gates on a clean `npm run build` before it touches git, so a broken
+build never reaches GitHub. After deploying it runs `verify_deploy.py`, which
+compares the Vite entry-bundle hash production serves against the one just built
+— a green `vercel --prod` is not proof the domain serves the new code. It also
+checks `/api/report`, `/api/lead` and `/api/enrich` answer 405 to a GET (proving
+the functions exist without spending an Anthropic call) and that `/og.png` is a
+200 PNG. Non-zero exit means the deploy did not land; the batch file says so
+instead of reporting success.
+
+The verifier targets `gapscanner.orcanos.com` when it resolves and falls back to
+the latest ready production URL from `vercel ls`. The custom domain is **not
+wired up yet**, so today it verifies the `*.vercel.app` URL. Pass
+`--url <base>` to check a specific deployment.
+
+Note the entry-bundle hash only covers client code. A change confined to
+`api/*.js` produces an identical hash, so there the `vercel --prod` exit code is
+the real signal.
 
 `ANTHROPIC_API_KEY` must be set in Vercel → Settings → Environment Variables
 (`.env` is local only and is never uploaded). Lead destinations are optional env

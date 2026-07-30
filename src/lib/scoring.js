@@ -12,6 +12,7 @@ import {
   derivedRegulations,
   REGULATIONS,
   profileSummary,
+  fragmentation,
 } from "../data/profile.js";
 
 /** Per-domain result for one answered question. */
@@ -68,11 +69,17 @@ export function effortModel(domains, profile, hourlyRate) {
   };
 }
 
-/** Audit-risk rating 1–10. Combines maturity with how soon the audit is. */
+/**
+ * Audit-risk rating 1–10. Combines maturity, how soon the audit is, and how
+ * fragmented the toolchain is — three or more disconnected systems is itself an
+ * exposure, because no single one of them holds the whole evidence trail.
+ */
 function auditRisk(overall, profile) {
   const urgency = DEADLINE_META[profile.deadline]?.urgency ?? 2;
   const maturityRisk = (100 - overall) / 10; // 0–10
-  const blended = maturityRisk * 0.75 + urgency * 0.9;
+  const frag = fragmentation(profile);
+  const fragPenalty = frag.verdict === "fragmented" && !frag.hasEqms ? 0.7 : 0;
+  const blended = maturityRisk * 0.75 + urgency * 0.9 + fragPenalty;
   return Math.max(1, Math.min(10, Math.round(blended)));
 }
 
@@ -99,6 +106,7 @@ export function computeResults(profile, answers, hourlyRate) {
   return {
     profile,
     summary: profileSummary(profile),
+    fragmentation: fragmentation(profile),
     regulations: derivedRegulations(profile).map((id) => ({
       id,
       ...REGULATIONS[id],

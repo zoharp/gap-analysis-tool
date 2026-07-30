@@ -46,9 +46,19 @@ function cleanProfile(raw) {
   const out = {};
   for (const q of PROFILE_QUESTIONS) {
     const value = raw[q.id];
-    if (typeof value !== "string") return null;
-    if (!q.options.some((o) => o.id === value)) return null;
-    out[q.id] = value;
+    const valid = (v) => typeof v === "string" && q.options.some((o) => o.id === v);
+
+    if (q.multi) {
+      // Multi-select: keep only recognised ids, require at least one, and cap
+      // the length so a padded array cannot bloat the prompt.
+      if (!Array.isArray(value)) return null;
+      const picked = [...new Set(value.filter(valid))].slice(0, q.options.length);
+      if (!picked.length) return null;
+      out[q.id] = picked;
+    } else {
+      if (!valid(value)) return null;
+      out[q.id] = value;
+    }
   }
   return out;
 }
@@ -124,8 +134,14 @@ export default async function handler(req, res) {
       ? Math.round(body.hourlyRate)
       : undefined;
 
+  // The brief is server-authored (by /api/enrich) but round-trips through the
+  // client, so treat it as untrusted: cap it hard and let buildReportPrompt
+  // fence it as unverified background rather than instructions.
+  const brief =
+    typeof body?.brief === "string" ? body.brief.slice(0, 4000) : "";
+
   const results = computeResults(profile, answers, rate);
-  const prompt = buildReportPrompt(results, cleanLead(body?.lead));
+  const prompt = buildReportPrompt(results, cleanLead(body?.lead), brief);
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-transform");

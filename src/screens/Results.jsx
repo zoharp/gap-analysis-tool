@@ -4,92 +4,80 @@ import Markdown from "../components/Markdown.jsx";
 import { computeResults, encodeState } from "../lib/scoring.js";
 import { BENCHMARK_SOURCE } from "../data/benchmarks.js";
 import { SIZE_META } from "../data/profile.js";
-import { streamReport, submitLead } from "../lib/api.js";
+import { streamReport } from "../lib/api.js";
+import { riskColor } from "../lib/tokens.js";
 
-const DEMO_URL = "https://www.orcanos.com/request-a-demo/";
+const DEMO_URL = "https://www.orcanos.com/schedule-demo";
 
-const toneOf = (pct) =>
-  pct <= 25 ? "red" : pct <= 50 ? "amber" : pct <= 75 ? "blue" : "green";
-const colorOf = (pct) =>
-  ({ red: "#f87171", amber: "#fbbf24", blue: "#4f8ef7", green: "#34d399" })[
-    toneOf(pct)
-  ];
-
-export default function Results({ profile, answers, onRestart }) {
+export default function Results({
+  profile,
+  answers,
+  lead,
+  brief,
+  onCaptureLead,
+  onRestart,
+}) {
   const sizeMeta = SIZE_META[profile.size] ?? SIZE_META.s3;
   const [rate, setRate] = useState(sizeMeta.defaultRate);
 
-  const r = useMemo(
-    () => computeResults(profile, answers, rate),
-    [profile, answers, rate],
-  );
+  const r = useMemo(() => computeResults(profile, answers, rate), [profile, answers, rate]);
 
-  const [lead, setLead] = useState({
-    name: "",
-    email: "",
-    company: "",
-    website: "", // honeypot
-  });
-  const [gateState, setGateState] = useState("closed"); // closed | sending | open
-  const [gateError, setGateError] = useState("");
   const [report, setReport] = useState("");
-  const [reportState, setReportState] = useState("idle"); // idle | streaming | done | error
+  const [reportState, setReportState] = useState("idle"); // idle|streaming|done|error
   const [reportError, setReportError] = useState("");
   const [copied, setCopied] = useState(false);
   const abortRef = useRef(null);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
+  const startedRef = useRef(false);
 
   const shareUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
     return `${window.location.origin}${window.location.pathname}#r=${encodeState(profile, answers)}`;
   }, [profile, answers]);
 
-  async function unlock(e) {
-    e.preventDefault();
-    setGateError("");
-    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(lead.email.trim())) {
-      setGateError("Enter a valid work email address.");
-      return;
-    }
-    setGateState("sending");
+  // The lead was already captured at step 1, so there is nothing to gate: start
+  // writing the report the moment the results screen mounts. Re-post the lead
+  // with the score attached so the CRM record is complete.
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
 
-    try {
-      await submitLead({
-        ...lead,
-        score: r.overall,
-        band: r.band.label,
-        auditRisk: r.auditRisk,
-        annualCost: r.effort.annualCost,
+    onCaptureLead?.({
+      stage: "completed",
+      score: r.overall,
+      band: r.band.label,
+      auditRisk: r.auditRisk,
+      annualCost: r.effort.annualCost,
+      profile,
+      answers,
+      weakest: r.weakest.map((d) => d.domain),
+      shareUrl,
+    });
+
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    setReportState("streaming");
+
+    streamReport(
+      {
         profile,
         answers,
-        weakest: r.weakest.map((d) => d.domain),
-        shareUrl,
-        source: typeof document !== "undefined" ? document.referrer : "",
+        hourlyRate: rate,
+        lead: { company: lead?.company ?? "", name: lead?.name ?? "" },
+        brief: brief?.ok ? brief.markdown : "",
+      },
+      setReport,
+      ctl.signal,
+    )
+      .then(() => setReportState("done"))
+      .catch((err) => {
+        if (err.name === "AbortError") return;
+        setReportError(err.message);
+        setReportState("error");
       });
-    } catch (err) {
-      // A CRM outage must not cost the user their report — log and continue.
-      console.warn("lead capture failed:", err.message);
-    }
 
-    setGateState("open");
-    setReportState("streaming");
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-
-    try {
-      await streamReport(
-        { profile, answers, hourlyRate: rate, lead },
-        setReport,
-        ctrl.signal,
-      );
-      setReportState("done");
-    } catch (err) {
-      if (err.name === "AbortError") return;
-      setReportError(err.message);
-      setReportState("error");
-    }
-  }
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function copyLink() {
     navigator.clipboard?.writeText(shareUrl).then(() => {
@@ -98,24 +86,27 @@ export default function Results({ profile, answers, onRestart }) {
     });
   }
 
-  const bandTone = `tone-${r.band.tone}`;
-
   return (
     <div className="wrap sec">
-      {/* ── Headline score ───────────────────────────────────────────────── */}
-      <div className="eyebrow">Step 3 of 3 · Your result</div>
-      <h2 style={{ marginBottom: 24 }}>Compliance readiness assessment</h2>
+      <div className="eyebrow">Step 4 of 4 · Your result</div>
+      <h2 style={{ marginBottom: 6 }}>
+        {lead?.company ? `${lead.company} — ` : ""}compliance readiness
+      </h2>
+      <p className="muted" style={{ marginBottom: 24 }}>
+        {r.summary.product} · {r.summary.stage} · {r.summary.size}
+      </p>
 
+      {/* ── Headline score ─────────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="score-panel">
           <ScoreRing score={r.overall} tone={r.band.tone} />
           <div>
-            <span className={`band ${bandTone}`}>{r.band.label}</span>
+            <span className={`band tone-${r.band.tone}`}>{r.band.label}</span>
             <p className="lead" style={{ marginBottom: 14 }}>
               {r.band.verdict}
             </p>
             <div className="row">
-              {r.regulations.slice(0, 5).map((reg) => (
+              {r.regulations.map((reg) => (
                 <span className="chip" key={reg.id}>
                   {reg.label}
                 </span>
@@ -142,16 +133,8 @@ export default function Results({ profile, answers, onRestart }) {
             </span>
           </div>
           <div className="bench-track">
-            <span
-              className="bench-peer"
-              style={{ left: `${r.benchmark}%` }}
-              aria-hidden="true"
-            />
-            <span
-              className="bench-you"
-              style={{ left: `${r.overall}%` }}
-              aria-hidden="true"
-            />
+            <span className="bench-peer" style={{ left: `${r.benchmark}%` }} aria-hidden="true" />
+            <span className="bench-you" style={{ left: `${r.overall}%` }} aria-hidden="true" />
           </div>
           <div className="bench-legend">
             <span>
@@ -162,20 +145,23 @@ export default function Results({ profile, answers, onRestart }) {
             </span>
           </div>
           <p className="tiny" style={{ marginTop: 8 }}>
-            {BENCHMARK_SOURCE} for a {r.summary.size?.toLowerCase()} company at
-            the “{r.summary.stage?.toLowerCase()}” stage. Indicative, not a
-            statistical benchmark.
+            {BENCHMARK_SOURCE} for a {r.summary.size?.toLowerCase()} company at the
+            “{r.summary.stage?.toLowerCase()}” stage. Indicative, not a statistical
+            benchmark.
           </p>
         </div>
       </div>
 
-      {/* ── Tiles ────────────────────────────────────────────────────────── */}
+      {/* ── Tiles ──────────────────────────────────────────────────────────── */}
       <div className="tiles" style={{ marginBottom: 14 }}>
         <div className="tile">
           <div className="tile-label">Audit risk</div>
           <div
             className="tile-value"
-            style={{ color: r.auditRisk >= 7 ? "var(--red)" : r.auditRisk >= 4 ? "var(--amber)" : "var(--green)" }}
+            style={{
+              color:
+                r.auditRisk >= 7 ? "var(--red)" : r.auditRisk >= 4 ? "var(--amber)" : "var(--green)",
+            }}
           >
             {r.auditRisk}/10
           </div>
@@ -194,13 +180,34 @@ export default function Results({ profile, answers, onRestart }) {
           <div className="tile-note">{r.weakest[0]?.pct ?? 0}% maturity</div>
         </div>
         <div className="tile">
-          <div className="tile-label">Domains scored</div>
-          <div className="tile-value">{r.answeredCount}</div>
-          <div className="tile-note">against {r.regulations.length} regulations</div>
+          <div className="tile-label">Systems in use</div>
+          <div className="tile-value">{r.fragmentation.count}</div>
+          <div className="tile-note">
+            {r.fragmentation.verdict === "fragmented"
+              ? "evidence split across tools"
+              : r.fragmentation.verdict === "single-system"
+                ? "one dedicated platform"
+                : "for the whole quality system"}
+          </div>
         </div>
       </div>
 
-      {/* ── Domain breakdown ─────────────────────────────────────────────── */}
+      {r.fragmentation.verdict === "fragmented" && !r.fragmentation.hasEqms && (
+        <div className="notice notice-warn" style={{ marginBottom: 14 }}>
+          <span aria-hidden="true">⚠️</span>
+          <div>
+            <b>
+              Your quality system spans {r.fragmentation.count} separate tools, none
+              of them purpose-built.
+            </b>{" "}
+            That is a finding in its own right: no single system holds the whole
+            evidence trail, so every audit question becomes a reconciliation
+            exercise across tools that were never designed to agree with each other.
+          </div>
+        </div>
+      )}
+
+      {/* ── Domain breakdown ───────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="sec-title">Where the risk sits — weakest first</div>
         {r.sortedDomains.map((d) => (
@@ -208,14 +215,14 @@ export default function Results({ profile, answers, onRestart }) {
             <div className="dom-top">
               <span aria-hidden="true">{d.icon}</span>
               <span className="dom-name">{d.domain}</span>
-              <span className="dom-pct" style={{ color: colorOf(d.pct) }}>
+              <span className="dom-pct" style={{ color: riskColor(d.pct) }}>
                 {d.pct}%
               </span>
             </div>
             <div className="dom-track">
               <div
                 className="dom-fill"
-                style={{ width: `${Math.max(d.pct, 2)}%`, background: colorOf(d.pct) }}
+                style={{ width: `${Math.max(d.pct, 2)}%`, background: riskColor(d.pct) }}
               />
             </div>
             <div className="dom-answer">
@@ -227,7 +234,7 @@ export default function Results({ profile, answers, onRestart }) {
         ))}
       </div>
 
-      {/* ── Cost model ───────────────────────────────────────────────────── */}
+      {/* ── Cost model ─────────────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="sec-title">What the manual work is costing you</div>
         <div className="cost-head">
@@ -236,9 +243,9 @@ export default function Results({ profile, answers, onRestart }) {
         </div>
         <p className="tiny" style={{ maxWidth: "62ch" }}>
           Derived from your answers, not from a form you filled in:{" "}
-          <b style={{ color: "var(--text-2)" }}>{r.effort.hoursPerWeek} hrs/week</b> ×
-          46 working weeks × ${r.effort.rate}/hr blended. Domains you scored well
-          on contribute nothing — only the gaps generate effort.
+          <b style={{ color: "var(--text-2)" }}>{r.effort.hoursPerWeek} hrs/week</b> × 46
+          working weeks × ${r.effort.rate}/hr blended. Domains you scored well on
+          contribute nothing — only the gaps generate effort.
         </p>
 
         {r.effort.lines.length > 0 && (
@@ -270,7 +277,7 @@ export default function Results({ profile, answers, onRestart }) {
         </div>
       </div>
 
-      {/* ── Quick wins ───────────────────────────────────────────────────── */}
+      {/* ── Quick wins ─────────────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="sec-title">Do these three things first — no budget required</div>
         {r.weakest.map((d, i) => (
@@ -284,135 +291,57 @@ export default function Results({ profile, answers, onRestart }) {
         ))}
       </div>
 
-      {/* ── Gate / report ────────────────────────────────────────────────── */}
-      {gateState !== "open" ? (
-        <div className="gate no-print" style={{ marginBottom: 14 }}>
-          <h3 className="h3" style={{ marginBottom: 8 }}>
-            Get the full written assessment
-          </h3>
-          <p className="lead" style={{ fontSize: 14.5, marginBottom: 20, maxWidth: "58ch" }}>
-            An auditor-style memo built from your answers: what an auditor opens
-            with, a readiness table by area, the real cost of staying manual, and
-            an honest rating of how much you actually need a dedicated eQMS.
-            Written for a VP of Quality, not a marketing funnel.
-          </p>
-
-          <form onSubmit={unlock}>
-            <div className="field-grid">
-              <label className="field">
-                <span className="field-label">Your name</span>
-                <input
-                  type="text"
-                  autoComplete="name"
-                  value={lead.name}
-                  onChange={(e) => setLead({ ...lead, name: e.target.value })}
-                  placeholder="Dana Levi"
-                />
-              </label>
-              <label className="field">
-                <span className="field-label">Company</span>
-                <input
-                  type="text"
-                  autoComplete="organization"
-                  value={lead.company}
-                  onChange={(e) => setLead({ ...lead, company: e.target.value })}
-                  placeholder="Acme Medical"
-                />
-              </label>
-            </div>
-            <label className="field">
-              <span className="field-label">Work email *</span>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={lead.email}
-                onChange={(e) => setLead({ ...lead, email: e.target.value })}
-                placeholder="dana@acmemedical.com"
-              />
-            </label>
-
-            {/* Honeypot — hidden from humans, irresistible to bots. */}
-            <input
-              className="hp"
-              type="text"
-              tabIndex={-1}
-              autoComplete="off"
-              aria-hidden="true"
-              value={lead.website}
-              onChange={(e) => setLead({ ...lead, website: e.target.value })}
-            />
-
-            {gateError && <div className="err">{gateError}</div>}
-
-            <button
-              className="btn btn-primary btn-block btn-lg"
-              style={{ marginTop: 8 }}
-              disabled={gateState === "sending"}
-            >
-              {gateState === "sending" ? (
-                <>
-                  <span className="spinner" /> Preparing your assessment…
-                </>
-              ) : (
-                "Generate my written assessment →"
-              )}
-            </button>
-            <p className="tiny" style={{ marginTop: 12 }}>
-              We will email you the assessment and may follow up once. No list,
-              no drip sequence. Your score above is yours either way.
-            </p>
-          </form>
-        </div>
-      ) : (
-        <div className="card" style={{ marginBottom: 14 }}>
-          <div className="spread" style={{ marginBottom: 18 }}>
-            <div className="row">
-              <span className="logo-mark" aria-hidden="true">
-                ⚡
-              </span>
-              <span className="sec-title" style={{ margin: 0 }}>
-                Auditor's assessment
-                {lead.company ? ` — ${lead.company}` : ""}
-              </span>
-            </div>
-            {reportState === "streaming" && (
-              <span className="row muted" style={{ fontSize: 12 }}>
-                <span className="spinner" /> writing…
-              </span>
-            )}
+      {/* ── Written assessment ─────────────────────────────────────────────── */}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="spread" style={{ marginBottom: 18 }}>
+          <div className="row">
+            <span className="logo-mark" aria-hidden="true">
+              ⚡
+            </span>
+            <span className="sec-title" style={{ margin: 0 }}>
+              Auditor's assessment
+            </span>
           </div>
-
-          {reportState === "error" ? (
-            <>
-              <p className="err">{reportError}</p>
-              <p className="tiny" style={{ marginTop: 8 }}>
-                Your score, findings and quick wins above are complete and
-                unaffected — they are calculated locally and do not depend on
-                this step.
-              </p>
-            </>
-          ) : (
-            <Markdown text={report} streaming={reportState === "streaming"} />
-          )}
-
-          {!report && reportState === "streaming" && (
-            <p className="muted">Reading your answers…</p>
+          {reportState === "streaming" && (
+            <span className="row muted" style={{ fontSize: 12 }}>
+              <span className="spinner" /> writing…
+            </span>
           )}
         </div>
-      )}
 
-      {/* ── Actions ──────────────────────────────────────────────────────── */}
+        {reportState === "error" ? (
+          <>
+            <p className="err">{reportError}</p>
+            <p className="tiny" style={{ marginTop: 8 }}>
+              Your score, findings and quick wins above are complete and
+              unaffected — they are calculated locally and do not depend on this
+              step.
+            </p>
+          </>
+        ) : (
+          <>
+            <Markdown text={report} streaming={reportState === "streaming"} />
+            {!report && reportState === "streaming" && (
+              <p className="muted">Reading your answers…</p>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ── CTA ────────────────────────────────────────────────────────────── */}
       <div className="cta" style={{ marginBottom: 20 }}>
         <h3 className="h3" style={{ marginBottom: 8 }}>
           Want to see what closing these gaps looks like?
         </h3>
-        <p className="lead" style={{ fontSize: 14.5, maxWidth: "50ch", margin: "0 auto 18px" }}>
+        <p
+          className="lead"
+          style={{ fontSize: 14.5, maxWidth: "50ch", margin: "0 auto 18px" }}
+        >
           Bring this report to a 30-minute walkthrough. We will work through your
           three weakest domains specifically.
         </p>
         <a className="btn btn-primary btn-lg" href={DEMO_URL} target="_blank" rel="noopener">
-          Book a walkthrough →
+          Schedule a demo →
         </a>
       </div>
 

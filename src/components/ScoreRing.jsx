@@ -1,18 +1,12 @@
 import { useEffect, useState } from "react";
-
-const TONE = {
-  red: "#f87171",
-  amber: "#fbbf24",
-  blue: "#4f8ef7",
-  green: "#34d399",
-};
+import { toneColor } from "../lib/tokens.js";
 
 export default function ScoreRing({ score, tone = "blue", size = 150 }) {
   const [shown, setShown] = useState(0);
   const stroke = 11;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const color = TONE[tone] ?? TONE.blue;
+  const color = toneColor(tone);
 
   // Count-up on mount. Respects reduced-motion by snapping straight to value.
   useEffect(() => {
@@ -44,7 +38,7 @@ export default function ScoreRing({ score, tone = "blue", size = 150 }) {
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="#1c2740"
+          stroke="var(--border)"
           strokeWidth={stroke}
         />
         <circle

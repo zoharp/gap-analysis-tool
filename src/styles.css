@@ -2,37 +2,49 @@
    Orcanos Gap Scanner — design system
    Dark, technical, mobile-first. Real CSS (not inline styles) so the page is
    responsive, printable, and reduced-motion aware.
+
+   Palette is built on the Orcanos brand: purple #652AA5 with the logo's orange
+   #E99640 as the single warm accent. The surfaces are deep plum rather than
+   near-black so the page reads as branded, not as a terminal. Accent tints are
+   mixed from --accent-rgb so a single token retones every wash and glow.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  --bg: #05070f;
-  --bg-2: #080c18;
-  --surface: #0b1120;
-  --surface-2: #0e1526;
-  --raised: #121b30;
-  --border: #1c2740;
-  --border-soft: #162034;
+  --bg: #1d1436;
+  --bg-2: #241a41;
+  --surface: #2a1e49;
+  --surface-2: #332457;
+  --raised: #3d2c66;
+  --border: #4d3877;
+  --border-soft: #3e2d63;
 
-  --text: #eaf0fc;
-  --text-2: #a5b8d8;
-  --text-3: #6d82a8;
+  --text: #f5f1fd;
+  --text-2: #cec1e8;
+  --text-3: #a294c4;
 
-  --accent: #4f8ef7;
-  --accent-2: #7cb0ff;
-  --accent-dim: #16294d;
+  --brand: #652aa5;
+  --brand-2: #8b48d4;
+  --brand-rgb: 101, 42, 165;
+  --accent: #a97cf0;
+  --accent-2: #c9adff;
+  --accent-dim: #3a2663;
+  --accent-rgb: 169, 124, 240;
 
-  --red: #f87171;
-  --red-dim: #2a0f11;
-  --amber: #fbbf24;
-  --amber-dim: #2a1e05;
-  --green: #34d399;
-  --green-dim: #06291c;
-  --cyan: #22d3ee;
-  --violet: #a78bfa;
+  --orange: #e99640;
+  --orange-rgb: 233, 150, 64;
+
+  --red: #fb7d8e;
+  --red-dim: #3a1226;
+  --amber: #f5b445;
+  --amber-dim: #35240f;
+  --green: #3ddba4;
+  --green-dim: #0f2f2c;
+  --cyan: #46d8e8;
+  --violet: #c4a2ff;
 
   --radius: 14px;
   --radius-sm: 10px;
-  --shadow: 0 18px 50px -24px rgba(0, 0, 0, 0.9);
+  --shadow: 0 18px 50px -24px rgba(10, 4, 24, 0.9);
 
   --font: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
@@ -68,8 +80,9 @@ body::before {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(900px 600px at 15% -10%, rgba(79, 142, 247, 0.13), transparent 65%),
-    radial-gradient(700px 500px at 95% 5%, rgba(167, 139, 250, 0.08), transparent 60%);
+    radial-gradient(1000px 700px at 12% -12%, rgba(var(--accent-rgb), 0.16), transparent 68%),
+    radial-gradient(800px 600px at 96% 2%, rgba(var(--orange-rgb), 0.07), transparent 62%),
+    radial-gradient(900px 700px at 60% 105%, rgba(var(--accent-rgb), 0.1), transparent 65%);
   z-index: 0;
 }
 
@@ -87,7 +100,7 @@ a:hover {
 }
 
 ::selection {
-  background: rgba(79, 142, 247, 0.32);
+  background: rgba(var(--accent-rgb), 0.32);
 }
 
 :focus-visible {
@@ -133,7 +146,7 @@ a:hover {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(5, 7, 15, 0.86);
+  background: rgba(29, 20, 54, 0.88);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-soft);
 }
@@ -156,24 +169,24 @@ a:hover {
   font: inherit;
   padding: 0;
 }
+/* The wordmark inherits colour, so it sits near-white on the dark theme and
+   reverts to brand purple under the print stylesheet. */
 .logo-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #2563eb, #60a5fa);
-  display: grid;
-  place-items: center;
-  font-size: 13px;
+  display: block;
   flex-shrink: 0;
+  color: var(--text);
 }
-.logo-txt {
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  font-size: 13px;
+.logo-rule {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  flex-shrink: 0;
 }
 .logo-sub {
   font-size: 12px;
-  color: var(--text-3);
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.01em;
 }
 
 /* ── Progress ────────────────────────────────────────────────────────────── */
@@ -205,7 +218,7 @@ a:hover {
 }
 .step.on .step-dot {
   background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(79, 142, 247, 0.16);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.16);
 }
 .step.done .step-dot {
   background: var(--green);
@@ -218,7 +231,9 @@ a:hover {
 }
 .bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--cyan));
+  /* Purple into the logo's orange — the two brand colours, read as heat. */
+  background: linear-gradient(90deg, var(--brand-2), var(--accent), var(--orange));
+  background-size: 100vw 100%;
   transition: width 0.45s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -296,9 +311,9 @@ h2,
   cursor: not-allowed;
 }
 .btn-primary {
-  background: linear-gradient(135deg, #2563eb, #4f8ef7);
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
   color: #fff;
-  box-shadow: 0 10px 28px -14px rgba(79, 142, 247, 0.9);
+  box-shadow: 0 10px 28px -14px rgba(var(--brand-rgb), 1);
 }
 .btn-primary:hover:not(:disabled) {
   filter: brightness(1.1);
@@ -343,11 +358,11 @@ h2,
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid var(--accent-dim);
-  background: rgba(79, 142, 247, 0.09);
+  border: 1px solid rgba(var(--orange-rgb), 0.3);
+  background: rgba(var(--orange-rgb), 0.1);
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent-2);
+  color: var(--orange);
   margin-bottom: 22px;
 }
 .hero h1 {
@@ -439,7 +454,7 @@ h2,
 }
 .chip-accent {
   border-color: var(--accent-dim);
-  background: rgba(79, 142, 247, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
   color: var(--accent-2);
 }
 
@@ -478,7 +493,7 @@ h2,
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .choice:hover {
-  border-color: #2f4470;
+  border-color: var(--accent-dim);
   background: var(--surface-2);
 }
 .choice:active {
@@ -486,8 +501,8 @@ h2,
 }
 .choice.on {
   border-color: var(--accent);
-  background: rgba(79, 142, 247, 0.11);
-  box-shadow: inset 0 0 0 1px rgba(79, 142, 247, 0.35);
+  background: rgba(var(--accent-rgb), 0.11);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
 }
 .choice-icon {
   font-size: 17px;
@@ -520,7 +535,7 @@ h2,
   width: 40px;
   height: 40px;
   border-radius: 11px;
-  background: rgba(79, 142, 247, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
   border: 1px solid var(--accent-dim);
   display: grid;
   place-items: center;
@@ -574,7 +589,7 @@ h2,
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .opt:hover {
-  border-color: #2f4470;
+  border-color: var(--accent-dim);
   background: var(--surface-2);
 }
 .opt:active {
@@ -582,7 +597,7 @@ h2,
 }
 .opt.on {
   border-color: var(--accent);
-  background: rgba(79, 142, 247, 0.11);
+  background: rgba(var(--accent-rgb), 0.11);
 }
 .opt-key {
   width: 24px;
@@ -599,7 +614,7 @@ h2,
 .opt.on .opt-key {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: #1d1436;
   font-weight: 700;
 }
 .opt-label {
@@ -666,22 +681,22 @@ h2,
 .tone-red {
   background: var(--red-dim);
   color: var(--red);
-  border: 1px solid rgba(248, 113, 113, 0.28);
+  border: 1px solid rgba(251, 125, 142, 0.28);
 }
 .tone-amber {
   background: var(--amber-dim);
   color: var(--amber);
-  border: 1px solid rgba(251, 191, 36, 0.28);
+  border: 1px solid rgba(245, 180, 69, 0.28);
 }
 .tone-blue {
-  background: rgba(79, 142, 247, 0.13);
+  background: rgba(var(--accent-rgb), 0.13);
   color: var(--accent-2);
   border: 1px solid var(--accent-dim);
 }
 .tone-green {
   background: var(--green-dim);
   color: var(--green);
-  border: 1px solid rgba(52, 211, 153, 0.28);
+  border: 1px solid rgba(61, 219, 164, 0.28);
 }
 
 /* ── Benchmark ───────────────────────────────────────────────────────────── */
@@ -696,9 +711,9 @@ h2,
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    rgba(248, 113, 113, 0.5),
-    rgba(251, 191, 36, 0.5),
-    rgba(52, 211, 153, 0.5)
+    rgba(251, 125, 142, 0.5),
+    rgba(245, 180, 69, 0.5),
+    rgba(61, 219, 164, 0.5)
   );
   margin: 16px 0 10px;
 }
@@ -710,7 +725,7 @@ h2,
   border-radius: 2px;
   background: #fff;
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 3px rgba(5, 7, 15, 0.9);
+  box-shadow: 0 0 0 3px rgba(29, 20, 54, 0.92);
 }
 .bench-peer {
   position: absolute;
@@ -888,7 +903,7 @@ input[type="range"]::-moz-range-thumb {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: rgba(79, 142, 247, 0.13);
+  background: rgba(var(--accent-rgb), 0.13);
   border: 1px solid var(--accent-dim);
   color: var(--accent-2);
   display: grid;
@@ -913,7 +928,7 @@ input[type="range"]::-moz-range-thumb {
 .gate {
   position: relative;
   border: 1px solid var(--accent-dim);
-  background: linear-gradient(180deg, rgba(79, 142, 247, 0.07), rgba(79, 142, 247, 0.02));
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.07), rgba(var(--accent-rgb), 0.02));
   border-radius: var(--radius);
   padding: 26px;
 }
@@ -936,7 +951,7 @@ input[type="email"] {
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: #070b16;
+  background: #241a41;
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -948,7 +963,7 @@ input[type="email"]:focus {
   border-color: var(--accent);
 }
 input::placeholder {
-  color: #46587a;
+  color: #8d7eb0;
 }
 .field-grid {
   display: grid;
@@ -1028,7 +1043,7 @@ input::placeholder {
   min-width: 520px;
 }
 .md th {
-  background: #0d1626;
+  background: var(--surface-2);
   color: var(--accent);
   text-align: left;
   padding: 11px 15px;
@@ -1090,15 +1105,67 @@ input::placeholder {
 
 /* ── CTA footer ──────────────────────────────────────────────────────────── */
 .cta {
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(167, 139, 250, 0.09));
+  background: linear-gradient(135deg, rgba(var(--brand-rgb), 0.16), rgba(var(--accent-rgb), 0.09));
   border: 1px solid var(--accent-dim);
   border-radius: var(--radius);
   padding: 28px;
   text-align: center;
 }
-.foot {
-  padding: 40px 0 60px;
-  text-align: center;
+/* ── Site footer ─────────────────────────────────────────────────────────── */
+.site-foot {
+  margin-top: clamp(40px, 7vw, 72px);
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-2);
+  padding: 30px 0 34px;
+}
+.site-foot-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 26px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+}
+.site-foot-logo {
+  display: block;
+  flex-shrink: 0;
+  color: var(--text-2);
+  padding-top: 2px;
+  transition: color 0.16s ease;
+}
+.site-foot-logo:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.site-foot-note {
+  flex: 1;
+  min-width: 260px;
+  max-width: 68ch;
+}
+.site-foot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 22px;
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+.site-foot-copy {
+  color: var(--text-3);
+}
+.site-foot-links {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.site-foot-links a {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.site-foot-links a:hover {
+  color: var(--accent-2);
 }
 
 /* ── Sections ────────────────────────────────────────────────────────────── */
@@ -1114,11 +1181,251 @@ input::placeholder {
   margin-bottom: 14px;
 }
 
+/* ── Split layout: form/questions + company brief side panel ─────────────── */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 24px;
+  align-items: start;
+}
+.split-main {
+  min-width: 0;
+}
+.split-side {
+  position: sticky;
+  top: 76px;
+}
+
+.brief {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.brief-empty {
+  border-style: dashed;
+  text-align: center;
+  padding: 30px 20px;
+}
+.brief-empty-icon {
+  font-size: 26px;
+  margin-bottom: 10px;
+}
+.brief-empty h3 {
+  margin-bottom: 8px;
+}
+.brief-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.brief-conf {
+  margin: 0 0 0 auto;
+  font-size: 10.5px;
+  padding: 3px 9px;
+  text-transform: lowercase;
+}
+.brief-body .md h2 {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 0;
+  margin: 16px 0 6px;
+  padding-bottom: 0;
+}
+.brief-body .md h2:first-child {
+  margin-top: 0;
+}
+.brief-body .md p,
+.brief-body .md li {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.brief-body .md li {
+  margin-bottom: 5px;
+}
+.brief-sources {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.brief-sources summary {
+  cursor: pointer;
+  color: var(--text-3);
+}
+.brief-source-list {
+  list-style: none;
+  margin-top: 8px;
+}
+.brief-source-list li {
+  padding: 2px 0 2px 12px;
+  position: relative;
+  word-break: break-all;
+}
+.brief-source-list li::before {
+  content: "\00b7";
+  position: absolute;
+  left: 2px;
+  color: var(--accent);
+}
+.brief-caveat {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+  font-style: italic;
+}
+
+/* Loading skeleton */
+.skel {
+  background: linear-gradient(90deg, #332457 25%, #43306c 50%, #332457 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 4px;
+}
+.skel-line {
+  height: 9px;
+  margin-bottom: 9px;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ── Prefill affordances ─────────────────────────────────────────────────── */
+.prefill-tag {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.15);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  color: var(--violet);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.prefill-tag-inline {
+  margin: 0 2px;
+}
+.choice.suggested {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.07);
+}
+.choice .prefill-tag {
+  margin: 8px 0 0;
+  display: inline-block;
+}
+
+.notice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(var(--accent-rgb), 0.09);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.6;
+  margin-bottom: 26px;
+}
+.notice b {
+  color: var(--text);
+}
+.notice-warn {
+  background: var(--amber-dim);
+  border-color: rgba(245, 180, 69, 0.3);
+}
+
+/* ── Multi-select tick ───────────────────────────────────────────────────── */
+.choice {
+  position: relative;
+}
+.tick {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  color: #1d1436;
+  font-weight: 700;
+}
+.choice.on .tick {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ── Intro form extras ───────────────────────────────────────────────────── */
+.field-optional {
+  margin-left: 7px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  text-transform: none;
+}
+.url-row {
+  display: flex;
+  gap: 8px;
+}
+.url-row input {
+  flex: 1;
+  min-width: 0;
+}
+.url-row .btn {
+  flex-shrink: 0;
+  padding: 12px 18px;
+}
+.hint-strong {
+  display: block;
+  margin-top: 9px;
+  color: var(--accent-2);
+  line-height: 1.6;
+}
+.q-num {
+  color: var(--text-3);
+  margin-right: 8px;
+}
+.field-sep {
+  height: 1px;
+  background: var(--border-soft);
+  margin: 20px 0 18px;
+}
+
 /* ── Responsive ──────────────────────────────────────────────────────────── */
 /* Keyboard hints are noise on a touch device. */
 @media (hover: none), (max-width: 620px) {
   .kbd-hint {
     display: none;
+  }
+}
+
+/* Below this width the brief stacks under the form instead of beside it. */
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+  .split-side {
+    position: static;
+  }
+  .brief {
+    max-height: none;
   }
 }
 
@@ -1146,6 +1453,20 @@ input::placeholder {
   }
 }
 
+@media (max-width: 420px) {
+  /* The wordmark is fixed-aspect, so shrink it rather than let the header wrap. */
+  .logo-mark {
+    height: 16px;
+  }
+  .logo-rule,
+  .logo-sub {
+    display: none;
+  }
+  .site-foot-links {
+    gap: 14px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1160,17 +1481,19 @@ input::placeholder {
 @media print {
   :root {
     --bg: #fff;
+    --bg-2: #fff;
     --surface: #fff;
     --surface-2: #fff;
-    --text: #0a0f1c;
-    --text-2: #2c3a52;
-    --text-3: #64748b;
-    --border: #d4dced;
-    --border-soft: #e6ebf4;
+    --raised: #fff;
+    --text: #1b1030;
+    --text-2: #3d3454;
+    --text-3: #6b6382;
+    --border: #ded5ea;
+    --border-soft: #ece6f4;
   }
   body {
     background: #fff;
-    color: #0a0f1c;
+    color: #1b1030;
   }
   body::before,
   .hdr,
@@ -1181,10 +1504,27 @@ input::placeholder {
   .card,
   .gate,
   .cta {
-    border: 1px solid #d4dced;
+    border: 1px solid var(--border);
     background: #fff;
     box-shadow: none;
     break-inside: avoid;
+  }
+  /* The header is hidden in print, so the footer wordmark is the only branding
+     on the PDF — give it the brand purple rather than a washed-out grey. */
+  .site-foot {
+    background: #fff;
+    break-inside: avoid;
+  }
+  .site-foot-logo {
+    color: #652aa5;
+  }
+  /* The tone pills use dark *-dim fills, which print as ink-heavy blocks.
+     Keep the coloured text and border, drop the fill. */
+  .tone-red,
+  .tone-amber,
+  .tone-blue,
+  .tone-green {
+    background: #fff;
   }
   .md h2 {
     break-after: avoid;
@@ -1197,6 +1537,6 @@ input::placeholder {
     break-inside: avoid;
   }
   a {
-    color: #1d4ed8;
+    color: #652aa5;
   }
 }

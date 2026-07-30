@@ -18,6 +18,32 @@ export async function submitLead(payload) {
 }
 
 /**
+ * Reads the prospect's website and returns a brief plus suggested profile
+ * answers. Never throws for "we couldn't read the site" — that comes back as
+ * { ok: false, reason }, because it is an optional enhancement and must not
+ * block the assessment.
+ */
+export async function enrichCompany(url, signal) {
+  const res = await fetch("/api/enrich", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+    signal,
+  });
+  if (!res.ok) {
+    let reason = "We could not read that website.";
+    try {
+      const j = await res.json();
+      if (j?.error) reason = j.error;
+    } catch {
+      /* keep the default */
+    }
+    return { ok: false, reason };
+  }
+  return res.json();
+}
+
+/**
  * Streams the written report. `onChunk` is called with each text delta so the
  * page fills in as the model writes, instead of showing a spinner for a minute.
  */
@@ -46,8 +72,7 @@ export async function streamReport(payload, onChunk, signal) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    full += chunk;
+    full += decoder.decode(value, { stream: true });
     onChunk(full);
   }
   return full;

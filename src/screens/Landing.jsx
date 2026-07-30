@@ -109,15 +109,6 @@ export default function Landing({ onStart }) {
           </button>
         </div>
       </section>
-
-      <footer className="foot wrap">
-        <p className="tiny">
-          Orcanos Gap Scanner. This assessment is a self-reported maturity
-          indicator, not a regulatory audit, certification, or legal advice.
-          Findings reflect the answers given and should be verified against your
-          actual records.
-        </p>
-      </footer>
     </>
   );
 }

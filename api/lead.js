@@ -35,32 +35,41 @@ async function toSupabase(lead) {
   const key = process.env.SUPABASE_SERVICE_KEY;
   if (!url || !key) return { skipped: "supabase" };
 
-  const r = await fetch(`${url.replace(/\/$/, "")}/rest/v1/gap_leads`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      Prefer: "return=minimal",
-    },
-    body: JSON.stringify([
-      {
-        email: lead.email,
-        name: lead.name || null,
-        company: lead.company || null,
-        role: lead.role || null,
-        score: lead.score,
-        band: lead.band,
-        audit_risk: lead.auditRisk,
-        annual_cost: lead.annualCost,
-        profile: lead.profile,
-        answers: lead.answers,
-        weakest: lead.weakest,
-        share_url: lead.shareUrl || null,
-        source: lead.source || null,
+  // Upsert on session_id so the "started" post and the later "completed" post
+  // (with the score attached) collapse into a single row per assessment.
+  const r = await fetch(
+    `${url.replace(/\/$/, "")}/rest/v1/gap_leads?on_conflict=session_id`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        Prefer: "return=minimal,resolution=merge-duplicates",
       },
-    ]),
-  });
+      body: JSON.stringify([
+        {
+          session_id: lead.sessionId,
+          stage: lead.stage || null,
+          email: lead.email,
+          name: lead.name || null,
+          company: lead.company || null,
+          website: lead.website || null,
+          company_brief: lead.companyBrief || null,
+          brief_confidence: lead.briefConfidence || null,
+          score: lead.score,
+          band: lead.band,
+          audit_risk: lead.auditRisk,
+          annual_cost: lead.annualCost,
+          profile: lead.profile,
+          answers: lead.answers,
+          weakest: lead.weakest,
+          share_url: lead.shareUrl || null,
+          source: lead.source || null,
+        },
+      ]),
+    },
+  );
   if (!r.ok) throw new Error(`supabase ${r.status}: ${await r.text()}`);
   return { ok: "supabase" };
 }
@@ -84,12 +93,14 @@ async function toHubspot(lead) {
   const properties = {
     email: lead.email,
     company: lead.company || undefined,
-    jobtitle: lead.role || undefined,
-    gap_scanner_score: String(lead.score),
-    gap_scanner_band: lead.band,
-    gap_scanner_audit_risk: String(lead.auditRisk),
-    gap_scanner_annual_cost: String(lead.annualCost),
-    gap_scanner_weakest: lead.weakest.join(", "),
+    website: lead.website || undefined,
+    gap_scanner_stage: lead.stage || undefined,
+    gap_scanner_score: lead.score != null ? String(lead.score) : undefined,
+    gap_scanner_band: lead.band || undefined,
+    gap_scanner_audit_risk: lead.auditRisk != null ? String(lead.auditRisk) : undefined,
+    gap_scanner_annual_cost:
+      lead.annualCost != null ? String(lead.annualCost) : undefined,
+    gap_scanner_weakest: lead.weakest.length ? lead.weakest.join(", ") : undefined,
     gap_scanner_report_url: lead.shareUrl || undefined,
   };
   if (lead.name) {
@@ -187,9 +198,15 @@ export default async function handler(req, res) {
 
   const lead = {
     email,
+    sessionId: str(body?.sessionId, 80) || `s_${Date.now().toString(36)}`,
+    stage: ["started", "completed"].includes(body?.stage) ? body.stage : "started",
     name: str(body?.name, 120),
     company: str(body?.company, 160),
-    role: str(body?.role, 120),
+    website: str(body?.website, 300),
+    companyBrief: str(body?.companyBrief, 6000),
+    briefConfidence: ["high", "medium", "low"].includes(body?.briefConfidence)
+      ? body.briefConfidence
+      : "",
     score: Number.isFinite(body?.score) ? Math.round(body.score) : null,
     band: str(body?.band, 60),
     auditRisk: Number.isFinite(body?.auditRisk) ? Math.round(body.auditRisk) : null,

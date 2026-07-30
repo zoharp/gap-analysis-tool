@@ -1,15 +1,15 @@
-const STEPS = ["Profile", "Assessment", "Results"];
+import OrcanosLogo from "./OrcanosLogo.jsx";
+
+const STEPS = ["Details", "Product", "Assessment", "Results"];
 
 export default function Header({ step, progress, onHome }) {
   return (
     <>
       <header className="hdr no-print">
         <div className="hdr-in">
-          <button className="logo" onClick={onHome} aria-label="Start over">
-            <span className="logo-mark" aria-hidden="true">
-              ⚡
-            </span>
-            <span className="logo-txt">ORCANOS</span>
+          <button className="logo" onClick={onHome} aria-label="Orcanos Gap Scanner — start over">
+            <OrcanosLogo className="logo-mark" height={19} />
+            <span className="logo-rule" aria-hidden="true" />
             <span className="logo-sub">Gap Scanner</span>
           </button>
 

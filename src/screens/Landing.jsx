@@ -1,25 +1,27 @@
 import Icon from "../components/Icon.jsx";
 
+// One line each. The old version was four paragraphs of body copy that nobody
+// read on the way to a button they had already decided to press.
 const FEATURES = [
   {
     icon: "target",
-    title: "A score, not a sales pitch",
-    body: "Every answer carries a fixed maturity weighting. The result is the same whoever runs it, and it is comparable over time.",
+    title: "Objective score",
+    body: "Fixed weightings, so it is comparable over time.",
   },
   {
     icon: "docSearch",
-    title: "The findings an auditor would raise",
-    body: "Each gap is mapped to the clause it sits under - ISO 13485 §4.2.4, 21 CFR 820.100, MDR Annex II - and what you would be asked to produce.",
+    title: "Potential audit findings",
+    body: "Each gap mapped to the ISO, FDA or MDR clause it sits under.",
   },
   {
     icon: "stopwatch",
-    title: "Ninety seconds, all clicks",
-    body: "Eleven questions, no typing, no document uploads. Skip nothing and you are done before your coffee cools.",
+    title: "90 seconds",
+    body: "Eleven questions. No typing, no uploads.",
   },
   {
     icon: "memo",
-    title: "A memo you can forward",
-    body: "You get a written assessment addressed to a VP of Quality, not a lead-gen brochure. Print it, send it, take it into a board meeting.",
+    title: "Executive-ready report",
+    body: "Prioritised findings you can forward as they are.",
   },
 ];
 
@@ -45,16 +47,15 @@ export default function Landing({ onStart }) {
             How audit-ready are you, <span className="accent">really?</span>
           </h1>
           <p className="lead">
-            Answer eleven questions about how your quality system actually works
-            today - not how the SOP says it works - and get a scored gap
-            analysis with the specific findings an auditor would raise, mapped
-            to the clauses they sit under.
+            Eleven questions about how your quality system actually works today -
+            not how the SOP says it works. You get a scored gap analysis mapped
+            to the clauses an auditor would cite.
           </p>
           <div className="hero-cta">
             <button className="btn btn-primary btn-lg" onClick={onStart}>
               Start the assessment →
             </button>
-            <span className="muted">Takes about 90 seconds</span>
+            <span className="muted">About 90 seconds</span>
           </div>
 
           <div className="hero-meta">
@@ -67,21 +68,25 @@ export default function Landing({ onStart }) {
             <span className="hero-meta-item">
               <b>13</b> quality domains scored
             </span>
+            {/* "No gate on the report" tested badly - nobody outside marketing
+                reads "gate" as "sign-up wall". */}
             <span className="hero-meta-item">
-              <b>No</b> gate on the report
+              <b>No</b> sign-up to see your score
             </span>
           </div>
         </div>
       </section>
 
-      <section className="wrap feature-grid">
+      <section className="wrap feature-row">
         {FEATURES.map((f) => (
           <div className="feature" key={f.title}>
             <span className="feature-icon" aria-hidden="true">
               <Icon name={f.icon} className="ic-tile" />
             </span>
-            <h3>{f.title}</h3>
-            <p>{f.body}</p>
+            <div>
+              <h3>{f.title}</h3>
+              <p>{f.body}</p>
+            </div>
           </div>
         ))}
       </section>
@@ -103,8 +108,7 @@ export default function Landing({ onStart }) {
             Most companies discover their gaps during the audit.
           </h2>
           <p className="lead" style={{ maxWidth: "52ch", margin: "0 auto 22px" }}>
-            That is the most expensive moment to find them. This takes ninety
-            seconds and costs nothing.
+            The most expensive moment to find them. This takes 90 seconds.
           </p>
           <button className="btn btn-primary btn-lg" onClick={onStart}>
             Score my quality system →

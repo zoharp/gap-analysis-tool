@@ -1,11 +1,58 @@
 [
   {
+    "version": "3.1.6",
+    "date": "2026-07-31",
+    "changes": [
+      "🔄 **The executive summary is written by a device regulatory editor** - that one section of the memo now switches persona: a specialist who has sat on both sides of notified body audits and FDA inspections, judging which gap actually turns into a 483, a major nonconformity or a hold on a submission rather than which one simply scored lowest. It is composed after the rest of the memo is decided, so it reflects the finished document instead of introducing it.",
+      "🔄 **The summary is capped at 90 words** - still exactly three sentences, in the same place at the top of the memo, with one job per sentence (posture, the consequential gap, the real deadline) and clause numbers, recommendations and on-screen figures kept out. No extra AI call and no change to the 550-650 word memo target, so cost and the 60s timeout margin are unchanged."
+    ]
+  },
+  {
+    "version": "3.1.5",
+    "date": "2026-07-31",
+    "changes": [
+      "🔄 **The company brief is collapsed on the product step** - it has already done its job by then (it was read on the details step and its findings are on screen as `suggested` marks), so it folds to a single line naming the company and its confidence, with a View control to open it in place. Closed, it takes no column at all.",
+      "🔄 **The product questions get the full column** - they used to sit in roughly 626px beside the 330px brief panel whenever a website had been supplied, and 720px when it had not. Now always 720px, so the choice grid is the same width for every prospect.",
+      "🔄 **The pre-filled notice lines up with the questions** - it ran the full 980px while everything under it stopped at 720."
+    ]
+  },
+  {
+    "version": "3.1.4",
+    "date": "2026-07-31",
+    "changes": [
+      "🔄 **The product step reveals one question at a time** - five blocks and 24 choices on screen at once was the biggest complaint in the UX review; answered questions stay visible so anything can still be changed, and the eyebrow carries an answered/total count.",
+      "🔄 **Multi-select is unmistakable** - \"Select all that apply\" is now an accent pill beside the question, the tick box is brighter and larger, and the whole multi block carries a left rail so it reads as a different kind of question.",
+      "🔄 **Quick wins moved directly under the score** - the section most people came for used to sit below two long cards, with the only call to action at the very bottom of the page. It now carries an inline \"book a walkthrough\" button.",
+      "✨ **The score says what it means** - a four-segment band scale (Critical / Significant gaps / Broadly controlled / Audit ready, with ranges) sits under the ring, and every domain row carries a Critical / High / Medium / Low severity pill instead of a bare percentage.",
+      "✨ **Job title on the details step** - optional, and it lands in the `role` column that already existed unused. It never reaches the report prompt.",
+      "🔄 **The company brief panel stays hidden until it has something to say** - an empty placeholder beside the form read as the primary action; the form now takes the full column until a website is actually being analysed.",
+      "🔄 **Much less copy everywhere** - landing features are one line each instead of four paragraphs, the website field asks once instead of three times, profile questions and option subtitles are shortened, and the memo target drops from 750-900 words to 550-650 with bullets in place of paragraph blocks.",
+      "🔄 **Plainer labels** - \"No gate on the report\" became \"No sign-up to see your score\", \"Read site\" became \"Analyze website\", \"Auditor's assessment\" became \"Executive summary\", \"Where the risk sits\" became \"Highest risk areas\", and \"The Cost of Staying Manual\" became \"Business Impact of Manual Quality Processes\".",
+      "🔄 **The cost figure leads, its arithmetic follows in one line** - hours × weeks × rate, cut from a three-line paragraph. It deliberately is not behind a disclosure: a collapsed `<details>` does not render its body in print, so the PDF would have carried a $29,600 claim with no working attached.",
+      "🔄 **The risk list shows the six weakest, with the rest one click away** - thirteen full-width rows was a wall. All of them still print, because a report that silently drops half its findings is worse than a long one.",
+      "🔄 **Footer disclaimer carries less visual weight** - smaller and dimmer, with the wording unchanged and still on every screen."
+    ]
+  },
+  {
+    "version": "3.1.3",
+    "date": "2026-07-29",
+    "changes": [
+      "🐛 **Fixed the page gutter disappearing on every screen but the landing** - `.sec` set `padding: 30px 0`, and because it is declared after `.wrap` that shorthand also reset the 20px horizontal padding to zero. On a phone that put every card, tile and CTA hard against both edges of the screen from the details step onward. Both containers now set only the axis they own.",
+      "✨ **Real touch sizing** - form fields go to 16px on a touch device, which stops iOS Safari zooming the page the moment the name field is focused; buttons get a 44px minimum height, the consent tick box 22px, and the hourly-rate slider a fatter track with a 26px handle.",
+      "🔄 **Navigation buttons stack on a narrow screen** - below 560px the back/continue row becomes one full-width button per line with the forward action on top, instead of two nowrap labels squeezing each other off the line.",
+      "🔄 **Profile choices and result tiles stay two-up on a small phone** - the grid minimums drop below 420px, so restoring the gutter does not turn the product step into a single very long column.",
+      "✨ **Notch-safe gutters** - containers pad to the larger of the gutter and the safe-area inset, so a notched phone held sideways no longer tucks text under the rounded corner.",
+      "🔄 **Assorted mobile behaviour** - tap highlight delay removed from buttons and answer cards, long company names and URLs wrap instead of widening the page, a swipe on a wide report table scrolls the table rather than the page, and the sticky header is accounted for when the page scrolls to a target."
+    ]
+  },
+  {
     "version": "3.1.2",
     "date": "2026-07-29",
     "changes": [
       "✨ **Terms must be accepted before the assessment starts** - a required tick box on the details step records acceptance of the Terms of Use and Privacy Policy, consent to store the answers and follow up, and an explicit acknowledgement that the tool is not a regulatory audit, certification, or legal advice and cannot be relied on for a submission.",
       "✨ **Consent is stored with the lead** - three new `gap_leads` columns (`consent`, `consent_at`, `consent_version`) record that it was given, when, and which wording was on screen, so a later change to the text cannot rewrite what an old row agreed to.",
-      "✨ **Shared rate limiting across instances** - the per-lambda in-memory counters are replaced by `gap_rate_limits` + `gap_rate_hit()` in Supabase, so a quota is now a real ceiling rather than one bucket per warm instance. Every limit is env-tunable without a deploy.",
+      "✨ **Shared rate limiting across instances** - the per-lambda in-memory counters are replaced by a shared store, so a quota is a real ceiling rather than one bucket per warm instance. Three backends, first one configured wins: Redis over REST (Upstash or Vercel KV, one pipelined round trip), Supabase (`gap_rate_limits` + `gap_rate_hit()`), or in-memory. Every limit is env-tunable without a deploy.",
+      "🔄 **The limiter says when it has no shared store** - with none of `KV_REST_API_URL`, `UPSTASH_REDIS_REST_URL` or `SUPABASE_URL` set, limits fall back to per-instance counting and log that fact once per cold start, because in that state the global daily bucket does not bound the Anthropic bill.",
       "✨ **Per-organisation and global quotas** - reports and leads are capped per email domain per day (free consumer providers exempt), website lookups are capped per target site, and both AI endpoints have an absolute daily ceiling that bounds the Anthropic bill however the traffic is shaped.",
       "✨ **Disposable inboxes rejected** - a throwaway-mail domain gets a clear message asking for a work address; consumer providers such as gmail.com are still accepted.",
       "✨ **Origin check on the two AI endpoints** - `/api/report` and `/api/enrich` refuse a request that declares an origin which is not ours, derived from the request host so preview deployments and localhost need no configuration.",

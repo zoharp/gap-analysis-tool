@@ -93,9 +93,16 @@ increment-and-test is one statement per bucket inside the function, so two
 concurrent requests cannot both read "5 of 6". Rows older than two days are
 swept on roughly one call in a hundred, which is cheaper than a cron job.
 
-RLS is enabled with no policies, same as `gap_leads`. If Supabase is not
-configured — local `vercel dev` — `limit()` degrades to an in-memory map with
-the same interface, and says so in the log.
+RLS is enabled with no policies, same as `gap_leads`.
+
+**This table is only one of three possible backends.** `limit()` prefers Redis
+over REST (Upstash / Vercel KV) if `KV_REST_API_URL` or
+`UPSTASH_REDIS_REST_URL` is set, falls back to this table if Supabase is
+configured, and to an in-memory map otherwise — which is what runs today, since
+this project has no store configured at all. The memory path is per instance, so
+the ceilings are weak and the global daily buckets do not bound the Anthropic
+bill; put a spend limit on the API key for that. Cold starts log
+`[guard] no shared rate-limit store configured` when it happens.
 
 Ceilings are env-tunable without a deploy: `MAX_REPORTS_PER_IP_HOUR`,
 `MAX_REPORTS_PER_DOMAIN_DAY`, `MAX_REPORTS_PER_DAY`, `MAX_LEADS_PER_IP_HOUR`,

@@ -121,7 +121,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.2`
+- **App:** `3.1.6`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -195,9 +195,29 @@ Every ceiling is an env var, so tuning does not need a deploy:
 At ~$0.09 a report, `MAX_REPORTS_PER_DAY = 300` is a worst case of about $27/day.
 Lower it if that is not an acceptable ceiling.
 
-**The counters need `supabase/schema.sql` re-run** — `gap_rate_limits` plus
-`gap_rate_hit()`. Without Supabase configured the limits still work, but
-per-instance and therefore weakly (`[guard] rate store unavailable` in the log).
+### The counters need a shared store, and there is currently none
+
+`limit()` tries three stores and uses the first configured:
+
+1. **Redis over REST** — Upstash or Vercel KV (`KV_REST_API_URL` +
+   `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` + `..._TOKEN`). All buckets
+   go in one pipelined round trip; `INCR` + `EXPIRE … NX` is the whole fixed
+   window, and keys expire themselves so there is nothing to clean up. Cheapest
+   thing to turn on — prefer it unless Supabase is already in play.
+2. **Supabase** — `gap_rate_limits` + `gap_rate_hit()`, from `schema.sql`.
+3. **In-memory** — the fallback, and **what is running today**: no store of any
+   kind is configured on this project.
+
+With the fallback the limits are real friction but **per instance**, so read
+every ceiling as "roughly N× this number", and in particular the global daily
+buckets do **not** bound the Anthropic bill. The only ceiling that holds with no
+shared store is a **spend limit on the API key in the Anthropic console** —
+that is the thing to set, not a bigger number here. Cold starts log
+`[guard] no shared rate-limit store configured` once so this is visible.
+
+Same applies to the consent columns: they are written on every post, but with no
+Supabase configured nothing reads them yet. `schema.sql` is ready for whenever
+a store is added.
 
 ---
 
@@ -411,6 +431,15 @@ explicitly instead of letting it inherit a washed-out grey.
   otherwise — that is why it flattens the `.tone-*` pills to `#fff` and keeps
   only their coloured text and border. Add a new dim-filled element and check the
   PDF, not just the screen.
+- **A `padding` shorthand on a layout class silently deletes the page gutter.**
+  Every screen root is `wrap sec`. `.sec` had `padding: 30px 0`, declared after
+  `.wrap`, so it also reset `.wrap`'s `padding: 0 20px` to zero — on a phone
+  every card sat flush against both edges from the details step onward, and it
+  was invisible on a desktop because the 980px `max-width` supplied the slack.
+  `.wrap`/`.wrap-narrow` now set `padding-left`/`padding-right` only and `.sec`
+  sets `padding-block` only. **Never use the `padding` shorthand on `.wrap`,
+  `.wrap-narrow`, `.sec` or anything else that composes with them.** The gutter
+  itself is the `--gutter` token, wrapped in `max(…, env(safe-area-inset-*))`.
 - **A bulk `sed` over `styles.css` will catch rules you did not mean.** Recolouring
   "text on an accent fill" by pattern also rewrites `.btn-primary`, whose label
   sits on the *dark* brand gradient and must stay white. Re-grep the hits after

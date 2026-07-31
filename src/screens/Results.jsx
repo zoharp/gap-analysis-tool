@@ -3,12 +3,24 @@ import Icon from "../components/Icon.jsx";
 import ScoreRing from "../components/ScoreRing.jsx";
 import Markdown from "../components/Markdown.jsx";
 import { computeResults, encodeState } from "../lib/scoring.js";
-import { BENCHMARK_SOURCE } from "../data/benchmarks.js";
+import { BANDS, BENCHMARK_SOURCE } from "../data/benchmarks.js";
 import { SIZE_META } from "../data/profile.js";
 import { streamReport } from "../lib/api.js";
 import { riskColor } from "../lib/tokens.js";
 
 const DEMO_URL = "https://www.orcanos.com/schedule-demo";
+
+/**
+ * A percentage on a bar tells you nothing until it has a word next to it. Same
+ * thresholds as the score bands, so the domain rows and the headline score can
+ * never disagree about what "60" means.
+ */
+function severity(pct) {
+  if (pct < 40) return { label: "Critical", tone: "red" };
+  if (pct < 60) return { label: "High", tone: "amber" };
+  if (pct < 80) return { label: "Medium", tone: "blue" };
+  return { label: "Low", tone: "green" };
+}
 
 export default function Results({
   profile,
@@ -27,6 +39,9 @@ export default function Results({
   const [reportState, setReportState] = useState("idle"); // idle|streaming|done|error
   const [reportError, setReportError] = useState("");
   const [copied, setCopied] = useState(false);
+  // Thirteen domain rows is a wall. The weakest six are the ones that matter;
+  // the rest are one click away and all of them still print.
+  const [allDomains, setAllDomains] = useState(false);
   const abortRef = useRef(null);
   const startedRef = useRef(false);
 
@@ -126,40 +141,20 @@ export default function Results({
           </div>
         </div>
 
-        <div className="bench">
-          <div className="spread">
-            <span className="sec-title" style={{ margin: 0 }}>
-              Against comparable companies
-            </span>
-            <span
-              className="num"
-              style={{
-                fontSize: 13,
-                fontWeight: 700,
-                color: r.vsBenchmark >= 0 ? "var(--green)" : "var(--amber)",
-              }}
+        {/* What the number means. A bare 53/100 was being read as a percentage
+            of nothing in particular. */}
+        <div className="scale" aria-hidden="true">
+          {BANDS.map((b) => (
+            <div
+              className={`scale-seg tone-${b.tone}${b.id === r.band.id ? " on" : ""}`}
+              key={b.id}
             >
-              {r.vsBenchmark >= 0 ? "+" : ""}
-              {r.vsBenchmark} pts
-            </span>
-          </div>
-          <div className="bench-track">
-            <span className="bench-peer" style={{ left: `${r.benchmark}%` }} aria-hidden="true" />
-            <span className="bench-you" style={{ left: `${r.overall}%` }} aria-hidden="true" />
-          </div>
-          <div className="bench-legend">
-            <span>
-              You · <b style={{ color: "var(--text)" }}>{r.overall}</b>
-            </span>
-            <span>
-              Typical · <b style={{ color: "var(--text-2)" }}>{r.benchmark}</b>
-            </span>
-          </div>
-          <p className="tiny" style={{ marginTop: 8 }}>
-            {BENCHMARK_SOURCE} for a {r.summary.size?.toLowerCase()} company at the
-            “{r.summary.stage?.toLowerCase()}” stage. Indicative, not a statistical
-            benchmark.
-          </p>
+              <span className="scale-name">{b.label}</span>
+              <span className="scale-range num">
+                {b.min}-{b.max}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -218,14 +213,42 @@ export default function Results({
         </div>
       )}
 
+      {/* ── Quick wins ─────────────────────────────────────────────────────────
+          Moved directly under the score: this is the section people came for,
+          and it used to sit below two long cards they had to scroll past. */}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="sec-title">Quick wins you can start today</div>
+        {r.weakest.map((d, i) => (
+          <div className="action" key={d.id}>
+            <span className="action-n">{i + 1}</span>
+            <div className="action-body">
+              <h4>{d.domain}</h4>
+              <p>{d.remediation}</p>
+            </div>
+          </div>
+        ))}
+        <div className="inline-cta no-print">
+          <span className="tiny">Want these worked through with you?</span>
+          <a className="btn btn-primary" href={DEMO_URL} target="_blank" rel="noopener">
+            Book a 30-minute walkthrough →
+          </a>
+        </div>
+      </div>
+
       {/* ── Domain breakdown ───────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="sec-title">Where the risk sits - weakest first</div>
-        {r.sortedDomains.map((d) => (
-          <div className="dom" key={d.id}>
+        <div className="sec-title">Highest risk areas</div>
+        {r.sortedDomains.map((d, i) => (
+          <div
+            className={`dom${!allDomains && i >= 6 ? " dom-hidden" : ""}`}
+            key={d.id}
+          >
             <div className="dom-top">
               <Icon name={d.icon} className="ic-dom" />
               <span className="dom-name">{d.domain}</span>
+              <span className={`sev tone-${severity(d.pct).tone}`}>
+                {severity(d.pct).label}
+              </span>
               <span className="dom-pct" style={{ color: riskColor(d.pct) }}>
                 {d.pct}%
               </span>
@@ -243,24 +266,39 @@ export default function Results({
             <div className="dom-clause">Clause exposure · {d.clause}</div>
           </div>
         ))}
+        {r.sortedDomains.length > 6 && (
+          <button
+            className="btn btn-ghost dom-more no-print"
+            onClick={() => setAllDomains((v) => !v)}
+          >
+            {allDomains
+              ? "Show the six weakest only"
+              : `Show all ${r.sortedDomains.length} areas →`}
+          </button>
+        )}
       </div>
 
       {/* ── Cost model ─────────────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="sec-title">What the manual work is costing you</div>
+        <div className="sec-title">Estimated cost of manual quality work</div>
         <div className="cost-head">
           <span className="cost-big">${r.effort.annualCost.toLocaleString()}</span>
           <span className="muted">per year in quality administration</span>
         </div>
+
+        {/* The arithmetic stays on screen rather than behind a disclosure. A
+            number this size reads as invented without it, and a collapsed
+            <details> does not render its body in print - so the PDF, which is
+            the copy that gets forwarded, would have shown the figure with no
+            working at all. */}
         <p className="tiny" style={{ maxWidth: "62ch" }}>
-          Derived from your answers, not from a form you filled in:{" "}
-          <b style={{ color: "var(--text-2)" }}>{r.effort.hoursPerWeek} hrs/week</b> × 46
-          working weeks × ${r.effort.rate}/hr blended. Domains you scored well on
-          contribute nothing - only the gaps generate effort.
+          <b style={{ color: "var(--text-2)" }}>{r.effort.hoursPerWeek} hrs/week</b> ×
+          46 working weeks × ${r.effort.rate}/hr blended. The hours come from your
+          answers - only the gaps generate effort.
         </p>
 
         {r.effort.lines.length > 0 && (
-          <div className="row" style={{ marginTop: 14 }}>
+          <div className="row" style={{ marginTop: 12 }}>
             {r.effort.lines.slice(0, 5).map((l) => (
               <span className="chip" key={l.domain}>
                 {l.domain} · <b className="num">{l.hours}h</b>
@@ -268,6 +306,44 @@ export default function Results({
             ))}
           </div>
         )}
+
+        {/* Benchmark lives here rather than beside the score: it is context for
+            the numbers, not the headline. */}
+        <div className="bench">
+          <div className="spread">
+            <span className="sec-title" style={{ margin: 0 }}>
+              Against comparable companies
+            </span>
+            <span
+              className="num"
+              style={{
+                fontSize: 13,
+                fontWeight: 700,
+                color: r.vsBenchmark >= 0 ? "var(--green)" : "var(--amber)",
+              }}
+            >
+              {r.vsBenchmark >= 0 ? "+" : ""}
+              {r.vsBenchmark} pts
+            </span>
+          </div>
+          <div className="bench-track">
+            <span className="bench-peer" style={{ left: `${r.benchmark}%` }} aria-hidden="true" />
+            <span className="bench-you" style={{ left: `${r.overall}%` }} aria-hidden="true" />
+          </div>
+          <div className="bench-legend">
+            <span>
+              You · <b style={{ color: "var(--text)" }}>{r.overall}</b>
+            </span>
+            <span>
+              Typical · <b style={{ color: "var(--text-2)" }}>{r.benchmark}</b>
+            </span>
+          </div>
+          <p className="tiny" style={{ marginTop: 8 }}>
+            {BENCHMARK_SOURCE} for a {r.summary.size?.toLowerCase()} company at the
+            “{r.summary.stage?.toLowerCase()}” stage. Indicative, not a statistical
+            benchmark.
+          </p>
+        </div>
 
         <div className="slider-row no-print">
           <label className="tiny" htmlFor="rate" style={{ whiteSpace: "nowrap" }}>
@@ -288,27 +364,13 @@ export default function Results({
         </div>
       </div>
 
-      {/* ── Quick wins ─────────────────────────────────────────────────────── */}
-      <div className="card" style={{ marginBottom: 14 }}>
-        <div className="sec-title">Do these three things first - no budget required</div>
-        {r.weakest.map((d, i) => (
-          <div className="action" key={d.id}>
-            <span className="action-n">{i + 1}</span>
-            <div className="action-body">
-              <h4>{d.domain}</h4>
-              <p>{d.remediation}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
       {/* ── Written assessment ─────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="spread" style={{ marginBottom: 18 }}>
           <div className="row">
             <Icon name="memo" className="ic-sec" />
             <span className="sec-title" style={{ margin: 0 }}>
-              Auditor's assessment
+              Executive summary
             </span>
           </div>
           {reportState === "streaming" && (

@@ -52,6 +52,7 @@ async function toSupabase(lead) {
           email: lead.email,
           name: lead.name || null,
           company: lead.company || null,
+          role: lead.role || null,
           website: lead.website || null,
           company_brief: lead.companyBrief || null,
           brief_confidence: lead.briefConfidence || null,
@@ -94,6 +95,7 @@ async function toHubspot(lead) {
   const properties = {
     email: lead.email,
     company: lead.company || undefined,
+    jobtitle: lead.role || undefined,
     website: lead.website || undefined,
     gap_scanner_stage: lead.stage || undefined,
     gap_scanner_score: lead.score != null ? String(lead.score) : undefined,
@@ -248,6 +250,7 @@ export default async function handler(req, res) {
     stage: ["started", "completed"].includes(body?.stage) ? body.stage : "started",
     name: str(body?.name, 120),
     company: str(body?.company, 160),
+    role: str(body?.role, 120),
     website: str(body?.website, 300),
     companyBrief: str(body?.companyBrief, 6000),
     briefConfidence: ["high", "medium", "low"].includes(body?.briefConfidence)

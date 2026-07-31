@@ -18,6 +18,7 @@ import { clear, load, save } from "./lib/storage.js";
 const EMPTY_LEAD = {
   name: "",
   company: "",
+  role: "",
   email: "",
   url: "",
   consent: false,
@@ -143,6 +144,7 @@ export default function App() {
         sessionId: id,
         name: lead.name,
         company: lead.company,
+        role: lead.role,
         email: lead.email,
         website: lead.url,
         companyBrief: brief?.ok ? brief.markdown : "",

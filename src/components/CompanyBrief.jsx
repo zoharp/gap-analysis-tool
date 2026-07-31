@@ -6,21 +6,10 @@ import Markdown from "./Markdown.jsx";
  * proof of work — it is the moment the tool stops feeling like a form.
  */
 export default function CompanyBrief({ state, brief, onRetry }) {
-  if (state === "idle") {
-    return (
-      <aside className="brief brief-empty" aria-live="polite">
-        <div className="brief-empty-icon" aria-hidden="true">
-          <Icon name="globe" />
-        </div>
-        <h3 className="h3">Company brief</h3>
-        <p className="tiny">
-          Add your website above and we will read it before you start. You will
-          get a short regulatory brief here, and the questions that follow get
-          pre-filled from what we find - so there is less for you to answer.
-        </p>
-      </aside>
-    );
-  }
+  // Nothing at all until a site is actually being read. An empty placeholder
+  // panel competed with the form for attention and promised something the user
+  // had not asked for yet.
+  if (state === "idle") return null;
 
   if (state === "loading") {
     return (
@@ -52,7 +41,7 @@ export default function CompanyBrief({ state, brief, onRetry }) {
         <div className="brief-head">
           <Icon name="risk" className="ic-lg" />
           <span className="sec-title" style={{ margin: 0 }}>
-            Could not read that site
+            Couldn't analyze your website
           </span>
         </div>
         <p className="tiny" style={{ marginBottom: 14 }}>
@@ -60,8 +49,8 @@ export default function CompanyBrief({ state, brief, onRetry }) {
             "We could not read that website. It may block automated readers or render entirely in the browser."}
         </p>
         <p className="tiny" style={{ marginBottom: 14 }}>
-          No problem - this step is optional. Carry on and answer the questions
-          yourself; the assessment is exactly as accurate either way.
+          No problem - this step is optional and the assessment is exactly as
+          accurate either way.
         </p>
         {onRetry && (
           <button className="btn btn-ghost" onClick={onRetry} style={{ fontSize: 13 }}>

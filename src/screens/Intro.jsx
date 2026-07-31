@@ -108,10 +108,11 @@ export default function Intro({
     if (checked && errors.consent) setErrors((p) => ({ ...p, consent: "" }));
   }
 
-  const field = (id, label, props = {}) => (
+  const field = (id, label, { optional, ...props } = {}) => (
     <label className="field">
       <span className="field-label">
         {label}
+        {optional && <span className="field-optional">optional</span>}
         {prefilled[id] && (
           <span className="prefill-tag" title="Filled in from your website">
             from your site
@@ -136,22 +137,25 @@ export default function Intro({
   return (
     <div className="wrap sec">
       <div className="eyebrow">Step 1 of 4 · Your details</div>
-      <h2 style={{ marginBottom: 10 }}>Who are we assessing?</h2>
-      <p className="lead" style={{ marginBottom: 30, maxWidth: "58ch" }}>
-        So we can address the report to you and tailor it to your product. Four
-        fields, one of them optional - then it is all clicking from here.
+      <h2 style={{ marginBottom: 10 }}>Tell us about your company</h2>
+      <p className="lead" style={{ marginBottom: 30, maxWidth: "54ch" }}>
+        So we can address the assessment to you. Everything after this is
+        clicking.
       </p>
 
-      <div className="split">
+      {/* The brief panel only earns its column once it has something to show.
+          Sitting there empty, it read as the primary action and pulled attention
+          off the form. */}
+      <div className={`split${briefState === "idle" ? " split-solo" : ""}`}>
         <form className="split-main" onSubmit={submit} noValidate>
           <div className="card">
             {/* Website first on purpose: the lookup takes a few seconds, so it
                 runs in the background while the remaining fields are typed, and
                 it can pre-fill company and name before they get there. */}
-            <label className="field">
+            <label className="field field-quiet">
               <span className="field-label">
                 Company website
-                <span className="field-optional">optional - but do add it</span>
+                <span className="field-optional">optional</span>
               </span>
               <div className="url-row">
                 <input
@@ -181,15 +185,17 @@ export default function Intro({
                   onClick={() => lookup()}
                   disabled={briefState === "loading" || !lead.url.trim()}
                 >
-                  {briefState === "loading" ? <span className="spinner" /> : "Read site"}
+                  {briefState === "loading" ? (
+                    <span className="spinner" />
+                  ) : (
+                    "Analyze website"
+                  )}
                 </button>
               </div>
               {errors.url && <span className="err">{errors.url}</span>}
-              <span className="tiny hint-strong" id="url-hint">
-                <Icon name="bulb" /> Add this and your assessment gets noticeably
-                more accurate - we read your site, work out which regulations
-                apply to your product, and pre-fill the next step so you have
-                less to answer.
+              <span className="tiny" id="url-hint">
+                We will identify the regulations that apply and pre-fill the next
+                step.
               </span>
             </label>
 
@@ -198,17 +204,27 @@ export default function Intro({
             {field("name", "Your name", {
               type: "text",
               autoComplete: "name",
-              placeholder: "Dana Levi",
+              placeholder: "John Smith",
             })}
-            {field("company", "Company", {
-              type: "text",
-              autoComplete: "organization",
-              placeholder: "Acme Medical",
-            })}
+            <div className="field-grid">
+              {field("company", "Company", {
+                type: "text",
+                autoComplete: "organization",
+                placeholder: "Acme Medical",
+              })}
+              {/* Job title is optional and lands in gap_leads.role, a column that
+                  already existed unused. It never reaches the report prompt. */}
+              {field("role", "Job title", {
+                type: "text",
+                autoComplete: "organization-title",
+                placeholder: "VP Quality",
+                optional: true,
+              })}
+            </div>
             {field("email", "Work email", {
               type: "email",
               autoComplete: "email",
-              placeholder: "dana@acmemedical.com",
+              placeholder: "john@acmemedical.com",
             })}
 
             {/* Honeypot. Off-screen and out of the tab order, so a human never
@@ -275,14 +291,17 @@ export default function Intro({
           </div>
 
           <p className="tiny" style={{ marginTop: 18 }}>
-            We will email you the assessment and may follow up once. No list, no
-            drip sequence, and we never share your details.
+            You will receive your assessment by email. We may send one follow-up
+            message - no lists, no drip sequences, and we never share your
+            details.
           </p>
         </form>
 
-        <div className="split-side">
-          <CompanyBrief state={briefState} brief={brief} onRetry={() => lookup()} />
-        </div>
+        {briefState !== "idle" && (
+          <div className="split-side">
+            <CompanyBrief state={briefState} brief={brief} onRetry={() => lookup()} />
+          </div>
+        )}
       </div>
     </div>
   );

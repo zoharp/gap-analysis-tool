@@ -50,6 +50,9 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
   --max: 980px;
+  /* One gutter for every container, so the page edge is consistent and there is
+     a single number to shrink on a narrow phone. */
+  --gutter: 20px;
 }
 
 *,
@@ -62,6 +65,9 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* The header is sticky, so anything scrolled to needs to clear it. */
+  scroll-padding-top: 64px;
+  overflow-x: hidden;
 }
 
 body {
@@ -72,6 +78,9 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  /* A long company name, URL or clause reference must wrap rather than push the
+     page sideways — there is no horizontal room to spare on a phone. */
+  overflow-wrap: break-word;
 }
 
 body::before {
@@ -147,21 +156,28 @@ a:hover {
   color: var(--text-2);
   margin-top: 2px;
 }
-.hint-strong .ic,
 .hero-badge .ic {
   font-size: 15px;
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────────── */
+/* `padding-inline`, not the `padding` shorthand: every screen is `wrap sec`, and
+   `.sec` sets its own vertical padding further down the file. A shorthand there
+   used to reset the horizontal value to zero, which put every card hard against
+   the edge of the phone. Keep both containers to the inline axis only.
+   The `max(env(...))` is for a notched phone in landscape, where the safe area
+   is wider than the gutter. */
 .wrap {
   max-width: var(--max);
   margin: 0 auto;
-  padding: 0 20px;
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
 .wrap-narrow {
   max-width: 720px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
 .stack {
   display: flex;
@@ -196,7 +212,8 @@ a:hover {
 .hdr-in {
   max-width: var(--max);
   margin: 0 auto;
-  padding: 12px 20px;
+  padding: 12px max(var(--gutter), env(safe-area-inset-right)) 12px
+    max(var(--gutter), env(safe-area-inset-left));
   display: flex;
   align-items: center;
   gap: 16px;
@@ -345,6 +362,9 @@ h2,
   cursor: pointer;
   transition: transform 0.12s ease, filter 0.16s ease, background 0.16s ease;
   white-space: nowrap;
+  /* Kills the ~300ms double-tap-to-zoom wait on touch, which otherwise makes
+     every answer feel laggy on a phone. */
+  touch-action: manipulation;
 }
 .btn:active {
   transform: translateY(1px);
@@ -441,40 +461,44 @@ h2,
   color: var(--text);
 }
 
-/* Four features: 2×2 on anything wide enough. A 3+1 wrap leaves an orphan. */
-.feature-grid {
+/* Four reasons, one line each. This used to be four bordered cards of body copy
+   that occupied a whole screen on the way to a button. Now it is a row: icon,
+   label, one line - the same information at a third of the height. */
+.feature-row {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 14px;
+  gap: 10px 28px;
   padding-bottom: clamp(40px, 8vw, 80px);
 }
 @media (max-width: 620px) {
-  .feature-grid {
+  .feature-row {
     grid-template-columns: 1fr;
   }
 }
 .feature {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-soft);
 }
 .feature-icon {
   display: flex;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1;
-  margin-bottom: 14px;
-  color: var(--text-2);
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 .feature h3 {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
 }
 .feature p {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text-3);
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .reg-strip {
@@ -536,6 +560,7 @@ h2,
   font: inherit;
   color: var(--text);
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  touch-action: manipulation;
 }
 .choice:hover {
   border-color: var(--accent-dim);
@@ -544,10 +569,19 @@ h2,
 .choice:active {
   transform: scale(0.985);
 }
+/* Selection has to be unmistakable at a glance - the old state was a 1px border
+   and an 11% wash, which reads as "hovered" rather than "chosen". Deliberately
+   no tick here: the tick is what distinguishes a multi-select question. */
 .choice.on {
   border-color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.11);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.2);
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 4px 14px rgba(var(--accent-rgb), 0.18);
+  transform: translateY(-1px);
+}
+.choice.on:active {
+  transform: translateY(-1px) scale(0.985);
 }
 .choice-icon {
   font-size: 21px;
@@ -643,6 +677,7 @@ h2,
   font: inherit;
   color: var(--text);
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  touch-action: manipulation;
 }
 .opt:hover {
   border-color: var(--accent-dim);
@@ -1095,6 +1130,9 @@ input.hp {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   -webkit-overflow-scrolling: touch;
+  /* The table is wider than a phone by design. Contain the swipe so dragging it
+     scrolls the table and never the page (or triggers back-navigation). */
+  overscroll-behavior-x: contain;
 }
 .md table {
   width: 100%;
@@ -1196,10 +1234,17 @@ input.hp {
   color: var(--text);
   text-decoration: none;
 }
+/* The disclaimer stays in full on every screen (it is what makes the confident
+   findings defensible) but it does not need to be the loudest thing down here.
+   Smaller and dimmer, not shorter and not conditional. */
 .site-foot-note {
   flex: 1;
   min-width: 260px;
-  max-width: 68ch;
+  max-width: 72ch;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-4, var(--text-3));
+  opacity: 0.85;
 }
 .site-foot-bar {
   display: flex;
@@ -1237,8 +1282,10 @@ input.hp {
 }
 
 /* ── Sections ────────────────────────────────────────────────────────────── */
+/* `padding-block`, never the shorthand: every screen root is `wrap sec`, and a
+   shorthand here wins on the inline axis too and wipes out the gutter. */
 .sec {
-  padding: 30px 0;
+  padding-block: 30px;
 }
 .sec-title {
   font-size: 11px;
@@ -1256,6 +1303,12 @@ input.hp {
   gap: 24px;
   align-items: start;
 }
+/* No brief yet, so no second column. Keeps the form from sitting in a narrow
+   strip beside an empty panel. */
+.split-solo {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 720px;
+}
 .split-main {
   min-width: 0;
 }
@@ -1270,22 +1323,11 @@ input.hp {
   border-radius: var(--radius);
   padding: 18px;
   max-height: calc(100vh - 110px);
+  /* dvh so a mobile browser's collapsing toolbar does not leave the panel taller
+     than the visible viewport. Falls back to the vh line above. */
+  max-height: calc(100dvh - 110px);
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-.brief-empty {
-  border-style: dashed;
-  text-align: center;
-  padding: 30px 20px;
-}
-.brief-empty-icon {
-  font-size: 30px;
-  line-height: 1;
-  margin-bottom: 12px;
-  color: var(--accent);
-}
-.brief-empty h3 {
-  margin-bottom: 8px;
 }
 .brief-head {
   display: flex;
@@ -1353,6 +1395,93 @@ input.hp {
   font-style: italic;
 }
 
+/* ── Collapsed brief (product step) ──────────────────────────────────────────
+   On the details step the brief is the proof of work and earns the side column.
+   By the time the product questions are on screen it has already been read and
+   its findings are showing as `suggested` marks, so it folds down to one line
+   and gives the whole column back to the questions. Matches .split-solo's width
+   so the strip and the questions share an edge. */
+.brief-collapse {
+  max-width: 720px;
+  margin-bottom: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.brief-toggle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 15px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease;
+}
+.brief-toggle:hover {
+  background: var(--surface-2);
+}
+.brief-toggle .ic-lg {
+  color: var(--accent);
+}
+.brief-toggle-text {
+  flex: 1;
+  min-width: 0;
+}
+.brief-toggle-text b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.brief-toggle-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.brief-toggle-cta {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+/* Drawn from two borders rather than an icon entry, because it has to rotate. */
+.brief-caret {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  margin: -3px 2px 0 -2px;
+  border-right: 1.5px solid var(--accent);
+  border-bottom: 1.5px solid var(--accent);
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
+}
+.brief-collapse.on .brief-caret {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+/* The panel supplies its own card chrome; strip it so the two read as one card
+   rather than a box inside a box. Its header goes too — the strip above already
+   names the company, states the confidence and says where it came from. */
+.brief-collapse .brief {
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0;
+  background: transparent;
+  max-height: none;
+  padding: 15px;
+}
+.brief-collapse .brief-head {
+  display: none;
+}
+
 /* Loading skeleton */
 .skel {
   background: linear-gradient(90deg, #332457 25%, #43306c 50%, #332457 75%);
@@ -1413,6 +1542,11 @@ input.hp {
 .notice b {
   color: var(--text);
 }
+/* Keeps a notice on the same edge as the single-column content below it, rather
+   than running the full 980px while everything under it stops at 720. */
+.notice-col {
+  max-width: 720px;
+}
 .notice-warn {
   background: var(--amber-dim);
   border-color: rgba(245, 180, 69, 0.3);
@@ -1422,26 +1556,50 @@ input.hp {
 .choice {
   position: relative;
 }
+/* An empty box at 1.5px of --border read as decoration, so people did not
+   realise more than one answer was allowed. Brighter, larger, and the whole
+   multi block gets a rail so it is visibly a different kind of question. */
 .tick {
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 17px;
-  height: 17px;
+  width: 19px;
+  height: 19px;
   border-radius: 5px;
-  border: 1.5px solid var(--border);
+  border: 1.5px solid var(--accent-dim);
+  background: rgba(var(--accent-rgb), 0.08);
   display: grid;
   place-items: center;
-  font-size: 10px;
+  font-size: 11px;
   color: #1d1436;
   font-weight: 700;
+}
+.choice:hover .tick {
+  border-color: var(--accent);
 }
 .choice.on .tick {
   background: var(--accent);
   border-color: var(--accent);
 }
+.q-block-multi {
+  border-left: 2px solid var(--accent-dim);
+  padding-left: 16px;
+}
+/* Leave room for the tick so a long label never runs under it. */
+.q-block-multi .choice-label,
+.q-block-multi .choice-sub {
+  padding-right: 26px;
+}
 
 /* ── Intro form extras ───────────────────────────────────────────────────── */
+/* The website field kept reading as the primary action. Quieter surface, and
+   the copy no longer asks for it three times. */
+.field-quiet .field-label {
+  color: var(--text-3);
+}
+.field-quiet input {
+  background: rgba(var(--accent-rgb), 0.03);
+}
 .field-optional {
   margin-left: 7px;
   font-size: 10px;
@@ -1462,20 +1620,115 @@ input.hp {
   flex-shrink: 0;
   padding: 12px 18px;
 }
-.hint-strong {
-  display: block;
-  margin-top: 9px;
-  color: var(--accent-2);
-  line-height: 1.6;
-}
 .q-num {
   color: var(--text-3);
   margin-right: 8px;
+}
+/* Answered/total in the eyebrow, so progress is visible without a second bar. */
+.step-count {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-soft);
+  color: var(--text-2);
 }
 .field-sep {
   height: 1px;
   background: var(--border-soft);
   margin: 20px 0 18px;
+}
+
+/* ── Score band scale ────────────────────────────────────────────────────────
+   Four segments under the ring so a bare "53" has a meaning attached. The band
+   the user landed in lights up; the rest stay as quiet reference. */
+.scale {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-soft);
+}
+.scale-seg {
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  opacity: 0.5;
+  transition: opacity 0.15s ease;
+}
+.scale-seg.on {
+  opacity: 1;
+}
+.scale-name {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.scale-range {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+@media (max-width: 620px) {
+  .scale {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* Collapsed tail of the domain list. Hidden on screen, always in the PDF - a
+   printed report that silently drops half its findings is worse than a long one. */
+.dom-hidden {
+  display: none;
+}
+.dom-more {
+  margin-top: 14px;
+  width: 100%;
+}
+@media print {
+  .dom-hidden {
+    display: block;
+  }
+}
+
+/* Severity word beside each domain bar. A colour alone is not a rating. */
+.sev {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* "Select all that apply" — the single most-missed thing on the profile step. */
+.multi-tag {
+  margin-left: 9px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+  background: rgba(var(--accent-rgb), 0.13);
+  border: 1px solid var(--accent-dim);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* A CTA people reach before they stop scrolling, not only at the very bottom. */
+.inline-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
 }
 
 /* ── Consent ─────────────────────────────────────────────────────────────────
@@ -1525,6 +1778,45 @@ input.hp {
   }
 }
 
+/* Touch input, whatever the width. Two things matter here and neither is about
+   layout: iOS Safari zooms the whole page when a focused field is under 16px —
+   which on the details form throws the user into a sideways-scrolled page they
+   then have to pinch back out of — and a 24px control is not reliably hittable
+   with a thumb. */
+@media (pointer: coarse) {
+  input[type="text"],
+  input[type="email"] {
+    font-size: 16px;
+  }
+  .btn {
+    min-height: 44px;
+  }
+  .consent input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    margin-top: 0;
+  }
+  /* The range is a 4px line: fine with a mouse, invisible to a thumb. Fatten the
+     track and the handle rather than adding a wrapper to enlarge the hit area. */
+  input[type="range"] {
+    height: 8px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    width: 26px;
+    height: 26px;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 26px;
+    height: 26px;
+  }
+  /* Footer links sit on one line each, so they need vertical room to be tappable
+     without the row growing visibly. */
+  .site-foot-links a {
+    display: inline-block;
+    padding: 5px 0;
+  }
+}
+
 /* Below this width the brief stacks under the form instead of beside it. */
 @media (max-width: 900px) {
   .split {
@@ -1562,6 +1854,45 @@ input.hp {
   }
 }
 
+@media (max-width: 620px) {
+  :root {
+    --gutter: 16px;
+  }
+  .cta,
+  .gate {
+    padding: 22px 18px;
+  }
+  .brief {
+    padding: 16px;
+  }
+  /* 30px top and bottom reads as dead space once the cards run to the gutter. */
+  .sec {
+    padding-block: 22px 26px;
+  }
+}
+
+/* Stack the nav row rather than let two nowrap labels fight over one line.
+   Reversed so the forward action ("Continue", "See my results", "Copy share
+   link") sits on top, where a thumb reaches first — Back is last in every
+   nav-row's markup, so column-reverse is what puts it underneath. */
+@media (max-width: 560px) {
+  .nav-row {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .nav-row > * {
+    width: 100%;
+  }
+  .nav-row .row {
+    display: flex;
+    gap: 10px;
+  }
+  .nav-row .row .btn {
+    flex: 1;
+  }
+}
+
 @media (max-width: 420px) {
   /* The wordmark is fixed-aspect, so shrink it rather than let the header wrap. */
   .logo-mark {
@@ -1573,6 +1904,31 @@ input.hp {
   }
   .site-foot-links {
     gap: 14px;
+  }
+  /* Keep choices and tiles two-up on a small phone. With the gutter restored the
+     original 140px/150px minimums no longer fit twice, and one-up turns the
+     profile step into a very long scroll. */
+  .choices {
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    gap: 8px;
+  }
+  .tiles {
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  }
+  .tile {
+    padding: 14px;
+  }
+  .assess-head {
+    gap: 11px;
+  }
+}
+
+/* Narrowest phones: the website field and its lookup button no longer both fit
+   on one line with a 16px input. */
+@media (max-width: 360px) {
+  .url-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 
@@ -1635,7 +1991,6 @@ input.hp {
   .assess-icon,
   .choice-icon,
   .feature-icon,
-  .brief-empty-icon,
   .ic-sec,
   .ic-dom,
   .ic-lg {
@@ -1666,6 +2021,16 @@ input.hp {
   .tone-blue,
   .tone-green {
     background: #fff;
+  }
+  /* The score scale is reference, not a finding - keep it but stop the four
+     segments printing as grey blocks. */
+  .scale-seg {
+    background: #fff;
+    border-color: #ded5ea;
+    opacity: 1;
+  }
+  .scale-seg:not(.on) .scale-name {
+    color: #6b6382;
   }
   .md h2 {
     break-after: avoid;

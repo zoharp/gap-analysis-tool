@@ -20,11 +20,22 @@
 //                     per-domain quota, since gmail.com is thousands of
 //                     unrelated people and one shared bucket would block them.
 //
-// The counters live in Supabase (`public.gap_rate_limits` + `gap_rate_hit()`),
-// so they are shared across warm instances — the previous in-memory maps were
-// per-instance and therefore trivially bypassed by Vercel's own scaling. When
-// Supabase is not configured (local `vercel dev`) it degrades to an in-memory
-// map with the same interface, which is enough for development.
+// The counters need somewhere SHARED to live, because Vercel runs several
+// instances of each function and a per-process map is one bucket per warm
+// lambda — its own scaling defeats it. `limit()` therefore tries three stores in
+// order and uses the first one configured:
+//
+//   1. Redis over REST — Upstash or Vercel KV. `KV_REST_API_URL` +
+//      `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` + `..._TOKEN`. All the
+//      buckets go in one pipelined round trip. This is the cheapest thing to
+//      turn on and the one to prefer: free tier, no schema, no card.
+//   2. Supabase — `public.gap_rate_limits` + `gap_rate_hit()`. Use this if the
+//      project already has Supabase for the leads; no reason to add Redis too.
+//   3. In-memory — the fallback when neither is set. It still works, but it is
+//      per instance, so treat every ceiling as "roughly N× this number" and do
+//      NOT rely on the global daily bucket to bound the Anthropic bill. Put a
+//      spend limit on the API key in the Anthropic console instead; that is the
+//      only ceiling that holds with no shared store.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const RPC_TIMEOUT_MS = 2500;
@@ -124,6 +135,51 @@ function localHit(buckets) {
   return { ok: true, store: "memory" };
 }
 
+/**
+ * Redis over the Upstash/Vercel-KV REST API.
+ *
+ * `INCR` then `EXPIRE … NX` is the whole fixed-window algorithm: the first hit
+ * creates the key and starts its clock, later hits in the window only increment,
+ * and the key deletes itself when the window lapses — so there is nothing to
+ * clean up. Both commands for every bucket go in a single pipelined request, so
+ * the cost is one round trip regardless of how many buckets the caller passes.
+ */
+async function redisHit(buckets) {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), RPC_TIMEOUT_MS);
+  try {
+    const commands = buckets.flatMap((b) => [
+      ["INCR", `rl:${b.key}`],
+      ["EXPIRE", `rl:${b.key}`, String(b.windowSec), "NX"],
+    ]);
+    const r = await fetch(`${url.replace(/\/$/, "")}/pipeline`, {
+      method: "POST",
+      signal: ctl.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(commands),
+    });
+    if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 200)}`);
+
+    const out = await r.json();
+    if (!Array.isArray(out) || out.length !== commands.length) {
+      throw new Error("unexpected pipeline response");
+    }
+    for (let i = 0; i < buckets.length; i++) {
+      const count = Number(out[i * 2]?.result);
+      if (Number.isFinite(count) && count > buckets[i].max) {
+        return { ok: false, key: buckets[i].key, store: "redis" };
+      }
+    }
+    return { ok: true, store: "redis" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function supabaseHit(buckets) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_KEY;
@@ -166,13 +222,30 @@ async function supabaseHit(buckets) {
 export async function limit(buckets) {
   const usable = buckets.filter((b) => b && b.key && b.max > 0);
   if (!usable.length) return { ok: true, store: "none" };
-  try {
-    const viaDb = await supabaseHit(usable);
-    if (viaDb) return viaDb;
-  } catch (err) {
-    console.warn("[guard] rate store unavailable, using memory:", err?.message || err);
+
+  for (const store of [redisHit, supabaseHit]) {
+    try {
+      const result = await store(usable);
+      if (result) return result; // null = that store is not configured
+    } catch (err) {
+      console.warn("[guard] rate store failed, trying next:", err?.message || err);
+    }
   }
+
+  warnOnce();
   return localHit(usable);
+}
+
+// Said once per cold start, not once per request: with no shared store the
+// ceilings are per instance, and that is the kind of thing you want to notice in
+// the log rather than discover from a bill.
+let warned = false;
+function warnOnce() {
+  if (warned) return;
+  warned = true;
+  console.warn(
+    "[guard] no shared rate-limit store configured (KV_REST_API_URL / UPSTASH_REDIS_REST_URL / SUPABASE_URL) - limits are per instance only",
+  );
 }
 
 // ── Canned responses ────────────────────────────────────────────────────────

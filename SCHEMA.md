@@ -52,6 +52,9 @@ landed by the time the questions start.
 | `weakest` | `jsonb` | The three weakest domain names. |
 | `share_url` | `text` | Rebuilds the full result with no DB lookup. |
 | `source` | `text` | `document.referrer` at capture — useful for attributing LinkedIn traffic. |
+| `demo_clicked` | `boolean` | Clicked through to book a demo from the results screen. Only ever turns on. |
+| `demo_clicked_at` | `timestamptz` | When they clicked. |
+| `demo_placement` | `text` | Which button: `quick_wins` (under the quick wins) or `footer_cta` (foot of the page). Validated against that fixed list server-side. |
 
 ### Indexes
 

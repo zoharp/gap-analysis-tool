@@ -1,10 +1,45 @@
 [
   {
+    "version": "3.1.10",
+    "date": "2026-08-02",
+    "changes": [
+      "✨ **A demo click is recorded on the lead** - clicking either \"Book a 30-minute walkthrough\" or \"Schedule a demo\" writes `demoClicked`, a timestamp and which of the two buttons it was back to the same row, so the strongest buying signal the tool produces is captured even when the prospect never completes the booking form on the far side.",
+      "✨ **Both demo links carry UTM attribution** - `utm_source=gap_scanner`, `utm_medium=referral`, `utm_campaign=gap_analysis` and a `utm_content` naming the button, so a booking that started here is recognisable in the marketing site's analytics. This closes the `DEMO_URL` open item in CLAUDE.md.",
+      "🔄 **Three new columns everywhere they are needed** - `demo_clicked`, `demo_clicked_at` and `demo_placement` in `supabase/schema.sql` (with a re-runnable migration) and `SCHEMA.md`, appended to the end of the Google Sheet column list so existing sheets keep working, and mirrored as HubSpot properties. `demoPlacement` is validated against a fixed two-value list server-side, so no free text reaches storage.",
+      "🔄 **The completed-lead payload is built once** - the results screen posts it on mount and again on a demo click, and the second post has to carry the score fields in full or the Supabase upsert would blank them on the existing row."
+    ]
+  },
+  {
+    "version": "3.1.9",
+    "date": "2026-08-02",
+    "changes": [
+      "🐛 **An unset sheet token now refuses everything instead of accepting everything** - `SHARED_TOKEN` ships empty, so pasting an updated `Code.gs` over a working deployment silently reopened the endpoint to anyone holding the URL. It fails closed and logs why, because an open endpoint that looks healthy is worse than a closed one that obviously is not."
+    ]
+  },
+  {
+    "version": "3.1.8",
+    "date": "2026-08-02",
+    "changes": [
+      "🔄 **The webhook secret travels in the body, not the URL** - a new `LEAD_WEBHOOK_TOKEN` env var is posted inside the JSON rather than appended as `?token=`, so the Google Sheet URL on its own is useless to anyone who sees it in a log, a screenshot or a pasted config. The query-string form still works for anything that can only send a URL.",
+      "🐛 **A rejected webhook no longer looks like success** - Google Apps Script can only ever answer HTTP 200, so a bad token silently dropped every lead; `toWebhook` now reads the response body and treats an explicit `{ok:false}` as the failure it is, which surfaces in the Vercel log.",
+      "🔄 **The sheet script gives nothing away** - a bad token, a malformed body and a stray probe all get the same bare `{ok:false}`, the health check no longer names the service without a token, and the token compare walks the whole string instead of returning at the first differing character."
+    ]
+  },
+  {
+    "version": "3.1.7",
+    "date": "2026-08-02",
+    "changes": [
+      "✨ **Leads can go straight into a Google Sheet** - `google-sheet/Code.gs` is an Apps Script that sits behind the existing `LEAD_WEBHOOK_URL`, so there is no database to run, no service account and no change to the app itself. Setup is about ten minutes in the browser and it is written up in `google-sheet/README.md`.",
+      "🔄 **One row per assessment, not two** - the script upserts on `sessionId` the way the Supabase destination does, so the `started` post and the later `completed` post collapse into a single row and a row still reading `started` is an abandoned assessment worth chasing. Fields merge rather than overwrite, so a later post cannot blank an earlier one."
+    ]
+  },
+  {
     "version": "3.1.6",
     "date": "2026-07-31",
     "changes": [
-      "🔄 **The executive summary is written by a device regulatory editor** - that one section of the memo now switches persona: a specialist who has sat on both sides of notified body audits and FDA inspections, judging which gap actually turns into a 483, a major nonconformity or a hold on a submission rather than which one simply scored lowest. It is composed after the rest of the memo is decided, so it reflects the finished document instead of introducing it.",
-      "🔄 **The summary is capped at 90 words** - still exactly three sentences, in the same place at the top of the memo, with one job per sentence (posture, the consequential gap, the real deadline) and clause numbers, recommendations and on-screen figures kept out. No extra AI call and no change to the 550-650 word memo target, so cost and the 60s timeout margin are unchanged."
+      "🔄 **A device regulatory editor writes the executive summary** - that one section switches persona to a specialist who knows which gap becomes a 483, a nonconformity or a hold on a submission rather than which one merely scored lowest, and it is composed after the rest of the memo is decided so it reflects the finished document instead of introducing it.",
+      "🔄 **The summary is capped at 90 words** - still three sentences in the same place, one job each (posture, the consequential gap, the real deadline), with clause numbers, recommendations and on-screen figures ruled out.",
+      "🔄 **No new cost** - the persona is prompt text inside the existing call, so there is still one Claude call per report, the 550-650 word memo target is unchanged, and the margin against the 60s function timeout holds."
     ]
   },
   {

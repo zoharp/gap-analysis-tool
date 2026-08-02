@@ -6,7 +6,9 @@
 // Configure at least one before you send traffic to this thing.
 //
 //   SUPABASE_URL + SUPABASE_SERVICE_KEY   → insert into public.gap_leads
-//   LEAD_WEBHOOK_URL                      → POST JSON (Zapier / Make / Slack)
+//   LEAD_WEBHOOK_URL                      → POST JSON (Zapier / Make / Slack,
+//                                           or the Google Apps Script in
+//                                           google-sheet/ — see its README)
 //   HUBSPOT_TOKEN                         → create/update a HubSpot contact
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -68,6 +70,9 @@ async function toSupabase(lead) {
           weakest: lead.weakest,
           share_url: lead.shareUrl || null,
           source: lead.source || null,
+          demo_clicked: lead.demoClicked,
+          demo_clicked_at: lead.demoClickedAt || null,
+          demo_placement: lead.demoPlacement || null,
         },
       ]),
     },
@@ -79,12 +84,34 @@ async function toSupabase(lead) {
 async function toWebhook(lead) {
   const url = process.env.LEAD_WEBHOOK_URL;
   if (!url) return { skipped: "webhook" };
+
+  // The shared secret travels in the BODY, not the query string. A URL leaks in
+  // ways a body does not - logs, screenshots, a pasted env var, an error report -
+  // and the Google Sheet receiver cannot read custom headers, so the body is the
+  // only place left. With this set, the webhook URL on its own is useless.
+  const token = process.env.LEAD_WEBHOOK_TOKEN;
+
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(lead),
+    body: JSON.stringify(token ? { ...lead, token } : lead),
   });
   if (!r.ok) throw new Error(`webhook ${r.status}`);
+
+  // Google Apps Script cannot return a non-200 status, so a rejected post looks
+  // identical to a successful one at the HTTP layer. Read the body and treat an
+  // explicit {ok:false} as the failure it is, otherwise a bad token silently
+  // drops every lead. Anything that is not our JSON is left alone - Zapier,
+  // Make and Slack all answer differently and all of them are fine.
+  const body = await r.text();
+  try {
+    const parsed = JSON.parse(body);
+    if (parsed && parsed.ok === false) {
+      throw new Error(`webhook rejected: ${parsed.error || "unknown"}`);
+    }
+  } catch (err) {
+    if (err instanceof SyntaxError === false) throw err;
+  }
   return { ok: "webhook" };
 }
 
@@ -105,6 +132,8 @@ async function toHubspot(lead) {
       lead.annualCost != null ? String(lead.annualCost) : undefined,
     gap_scanner_weakest: lead.weakest.length ? lead.weakest.join(", ") : undefined,
     gap_scanner_report_url: lead.shareUrl || undefined,
+    gap_scanner_demo_clicked: lead.demoClicked ? "true" : undefined,
+    gap_scanner_demo_clicked_at: lead.demoClickedAt || undefined,
     // Marketing consent is the field legal will ask for, so it travels with the
     // contact rather than living only in our own table.
     gap_scanner_consent: lead.consent ? "true" : "false",
@@ -267,6 +296,14 @@ export default async function handler(req, res) {
       : [],
     shareUrl: str(body?.shareUrl, 1000),
     source: str(body?.source, 200),
+    // A demo click is the buying signal, so it is recorded on the lead itself
+    // rather than living only in whatever analytics the marketing site runs.
+    // `demoPlacement` is which button, from a fixed set - never free text.
+    demoClicked: body?.demoClicked === true,
+    demoClickedAt: str(body?.demoClickedAt, 40),
+    demoPlacement: ["quick_wins", "footer_cta"].includes(body?.demoPlacement)
+      ? body.demoPlacement
+      : "",
     // Consent is recorded as given, plus which wording was on screen at the
     // time (src/data/legal.js → CONSENT_VERSION) and when it was ticked. The
     // timestamp is trusted only as far as the client is; `receivedAt` is ours.

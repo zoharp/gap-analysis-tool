@@ -8,7 +8,24 @@ import { SIZE_META } from "../data/profile.js";
 import { streamReport } from "../lib/api.js";
 import { riskColor } from "../lib/tokens.js";
 
-const DEMO_URL = "https://www.orcanos.com/schedule-demo";
+const DEMO_BASE = "https://www.orcanos.com/schedule-demo";
+
+/**
+ * Every link out of this tool carries attribution, so a booking that started
+ * here is recognisable on the far side. `utm_campaign=gap_analysis` is the
+ * handle to filter on; `utm_content` names which of the two buttons was
+ * clicked, since one sits under the quick wins and the other at the foot of the
+ * page and they convert very differently.
+ */
+function demoUrl(placement) {
+  const params = new URLSearchParams({
+    utm_source: "gap_scanner",
+    utm_medium: "referral",
+    utm_campaign: "gap_analysis",
+    utm_content: placement,
+  });
+  return `${DEMO_BASE}?${params}`;
+}
 
 /**
  * A percentage on a bar tells you nothing until it has a word next to it. Same
@@ -50,14 +67,13 @@ export default function Results({
     return `${window.location.origin}${window.location.pathname}#r=${encodeState(profile, answers)}`;
   }, [profile, answers]);
 
-  // The lead was already captured at step 1, so there is nothing to gate: start
-  // writing the report the moment the results screen mounts. Re-post the lead
-  // with the score attached so the CRM record is complete.
-  useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-
-    onCaptureLead?.({
+  // Everything the destination needs to complete the record. Held in one place
+  // because it is posted twice: once when this screen mounts, and again if the
+  // prospect clicks through to book. The second post must carry it all - the
+  // Supabase upsert writes every column it is given, so omitting these would
+  // blank the score on the row we already wrote.
+  const leadSnapshot = useMemo(
+    () => ({
       stage: "completed",
       score: r.overall,
       band: r.band.label,
@@ -67,7 +83,34 @@ export default function Results({
       answers,
       weakest: r.weakest.map((d) => d.domain),
       shareUrl,
+    }),
+    [r, profile, answers, shareUrl],
+  );
+
+  /**
+   * A demo click is the strongest buying signal this tool produces, so it goes
+   * on the record rather than only into web analytics - the UTMs tell you a
+   * booking came from here, this tells you *who* clicked even if they never
+   * book. Fire-and-forget: the link opens in a new tab, so this page stays
+   * alive and the post completes. It must never delay or block the navigation.
+   */
+  function trackDemoClick(placement) {
+    onCaptureLead?.({
+      ...leadSnapshot,
+      demoClicked: true,
+      demoClickedAt: new Date().toISOString(),
+      demoPlacement: placement,
     });
+  }
+
+  // The lead was already captured at step 1, so there is nothing to gate: start
+  // writing the report the moment the results screen mounts. Re-post the lead
+  // with the score attached so the CRM record is complete.
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    onCaptureLead?.(leadSnapshot);
 
     const ctl = new AbortController();
     abortRef.current = ctl;
@@ -229,7 +272,13 @@ export default function Results({
         ))}
         <div className="inline-cta no-print">
           <span className="tiny">Want these worked through with you?</span>
-          <a className="btn btn-primary" href={DEMO_URL} target="_blank" rel="noopener">
+          <a
+            className="btn btn-primary"
+            href={demoUrl("quick_wins")}
+            target="_blank"
+            rel="noopener"
+            onClick={() => trackDemoClick("quick_wins")}
+          >
             Book a 30-minute walkthrough →
           </a>
         </div>
@@ -411,7 +460,13 @@ export default function Results({
           Bring this report to a 30-minute walkthrough. We will work through your
           three weakest domains specifically.
         </p>
-        <a className="btn btn-primary btn-lg" href={DEMO_URL} target="_blank" rel="noopener">
+        <a
+          className="btn btn-primary btn-lg"
+          href={demoUrl("footer_cta")}
+          target="_blank"
+          rel="noopener"
+          onClick={() => trackDemoClick("footer_cta")}
+        >
           Schedule a demo →
         </a>
       </div>

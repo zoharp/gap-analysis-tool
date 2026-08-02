@@ -52,7 +52,15 @@ create table if not exists public.gap_leads (
   answers          jsonb,                   -- { questionId: optionId }
   weakest          jsonb,                   -- 3 weakest domain names
   share_url        text,
-  source           text                     -- document.referrer at capture
+  source           text,                    -- document.referrer at capture
+
+  -- Clicked through to book a demo from the results screen. The strongest
+  -- buying signal the tool produces, and the reason it lives on the lead rather
+  -- than only in the marketing site's analytics: the UTMs say a booking came
+  -- from the scanner, this says who clicked even when they never booked.
+  demo_clicked     boolean not null default false,
+  demo_clicked_at  timestamptz,
+  demo_placement   text                     -- 'quick_wins' | 'footer_cta'
 );
 
 -- ── Migration for installs created before the enrichment release ────────────
@@ -69,6 +77,11 @@ alter table public.gap_leads add column if not exists brief_confidence text;
 alter table public.gap_leads add column if not exists consent         boolean not null default false;
 alter table public.gap_leads add column if not exists consent_at      timestamptz;
 alter table public.gap_leads add column if not exists consent_version text;
+
+-- v3.1.10 — demo click tracking.
+alter table public.gap_leads add column if not exists demo_clicked    boolean not null default false;
+alter table public.gap_leads add column if not exists demo_clicked_at timestamptz;
+alter table public.gap_leads add column if not exists demo_placement  text;
 
 -- Backfill session_id on any pre-existing rows, then enforce the constraint the
 -- upsert depends on. Both statements are safe to re-run.

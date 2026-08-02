@@ -121,7 +121,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.6`
+- **App:** `3.1.10`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -248,6 +248,7 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Model, effort, token cap | `api/report.js` |
 | Website scraping, SSRF guard, extraction schema | `api/enrich.js` |
 | Where leads go | `api/lead.js` |
+| Leads into a Google Sheet (no database) | `google-sheet/Code.gs` + its README — Apps Script behind `LEAD_WEBHOOK_URL` |
 | Rate limits, quotas, origin check, honeypot, disposable-mail list | `api/_guard.js` |
 | Consent wording + version, legal link URLs | `src/data/legal.js` |
 | Details form + website lookup | `src/screens/Intro.jsx` |
@@ -567,8 +568,6 @@ To reduce it, drop effort to `"low"` or switch the model to `claude-sonnet-5` in
 
 - Nothing emails the report, though the gate copy promises it. Either wire it
   into the webhook destination or soften the copy.
-- `DEMO_URL` in `src/screens/Results.jsx` points at the generic Orcanos demo
-  page. Should carry UTM parameters for attribution.
 - Benchmarks are placeholders (see rule 5).
 - The footer Cookies link is an anchor into the privacy policy because no cookie
   page exists on the marketing site. Repoint it if one ships.

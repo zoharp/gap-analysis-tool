@@ -67,6 +67,9 @@ bare row when no lead exists (a share-link visitor), and that row would violate
 | `report_pdf` | `text` | The rendered PDF, **base64**, written in the same PATCH. ~30-55KB a row encoded. See the note below on why it is not `bytea`. |
 | `report_pdf_name` | `text` | Suggested download filename. Doubles as the "has a report" flag — it is cheap to select, `report_pdf` is not. |
 | `report_pdf_bytes` | `integer` | Size before base64, shown in the admin list. |
+| `report_cost_usd` | `numeric(10,6)` | What the Anthropic call cost, priced in `api/report.js` from the usage the API reported. **NULL means "not known"** (an old row, or a stream with no usage) and is not the same as `0.00` — the totals ignore NULLs rather than counting them free. Six decimals because a report is ~$0.075 and cents would round the signal away. |
+| `report_input_tokens` | `integer` | Input tokens, cache reads and cache writes summed. The rate difference between them is already reflected in the cost. |
+| `report_output_tokens` | `integer` | Output tokens for the turn. |
 
 ### Why the PDF is base64 in a `text` column
 
@@ -102,10 +105,17 @@ bypasses RLS.
 > `SUPABASE_SERVICE_KEY` must never be exposed to the browser, and must never be
 > given a `VITE_` prefix — Vite inlines those into the public bundle.
 
-### Trigger / function
+### Trigger / functions
 
 `public.gap_leads_touch()` + `gap_leads_touch_trg` — sets `updated_at = now()`
 on update, so you can tell when an assessment was finished versus started.
+
+`public.gap_report_costs()` returns one row of
+`(reports, total_usd, today_usd, month_usd)` for the admin header. An RPC rather
+than a PostgREST aggregate because the answer is four numbers over the whole
+table — summing client-side would mean paging every row back to add one column.
+It takes no filters on purpose: the totals answer "what has this tool cost us",
+not "what do the rows currently on screen cost".
 
 ---
 
@@ -166,6 +176,13 @@ v3.1.12 adds `report`; v3.1.13 adds `report_pdf`, `report_pdf_name` and
 is a separate call from the lead insert, so on an un-migrated table it fails on
 its own and logs `[report] memo delivery failed`, while the lead itself still
 lands. Re-run `schema.sql` and the next assessment stores its memo and file.
+
+v3.1.18 adds `report_cost_usd`, `report_input_tokens`, `report_output_tokens`
+and the `gap_report_costs()` function. Also degrades gently, on both sides: the
+write rides the same memo PATCH, and the admin **read** drops the three columns
+and retries when Postgres answers `42703` (see `OPTIONAL_COLUMNS` in
+`api/admin.js`), so an un-migrated table shows the list without the cost column
+and without the totals line rather than failing outright.
 
 ### Reading it back
 

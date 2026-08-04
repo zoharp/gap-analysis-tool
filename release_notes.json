@@ -1,5 +1,15 @@
 [
   {
+    "version": "3.1.18",
+    "date": "2026-08-04",
+    "changes": [
+      "🔄 **Print / save PDF waits for the memo** - the button reads \"Generating…\" and is disabled until the report finishes. Printing mid-stream captured a half-written memo, and the PDF just ended with no sign that was what happened.",
+      "✨ **Every report's API cost is recorded** - `api/report.js` reads the token usage off the stream and prices it, storing it per lead. At Claude Opus 5 list price ($5/MTok in, $25/MTok out) a report is about $0.075, so the 300/day ceiling is roughly $22/day.",
+      "✨ **Spend totals on the admin screen** - total, this month, today and mean per report across the whole table, plus a per-row API cost column with the token counts on hover. The totals are deliberately unfiltered: they answer what the tool has cost, so they do not move when you search.",
+      "🔄 **`gap_leads` gains `report_cost_usd`, `report_input_tokens`, `report_output_tokens`** plus a `gap_report_costs()` function - re-run `supabase/schema.sql`. Until you do, the admin screen drops the three columns and retries rather than failing: an un-migrated table costs you the cost column, not the page."
+    ]
+  },
+  {
     "version": "3.1.17",
     "date": "2026-08-04",
     "changes": [

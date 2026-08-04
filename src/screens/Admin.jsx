@@ -34,6 +34,25 @@ const fmtDate = (v) =>
 const fmtMoney = (v) => (Number.isFinite(v) ? "$" + v.toLocaleString() : "");
 const fmtSize = (v) => (Number.isFinite(v) ? Math.round(v / 1024) + " KB" : "");
 
+/**
+ * An API cost is cents, not dollars — a report is around $0.09, so rounding to
+ * the nearest cent throws away most of the difference between one report and
+ * the next. Three decimals keeps that visible without printing noise.
+ * Supabase returns `numeric` as a string, hence the coercion.
+ */
+const fmtCost = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || v === null || v === undefined) return null;
+  return "$" + n.toFixed(3);
+};
+
+/** Totals are dollars and read better rounded, unlike a single row's cost. */
+const fmtTotal = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "$0.00";
+  return "$" + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
 /** Same thresholds as the score bands, so a row cannot disagree with a report. */
 function scoreTone(score) {
   if (!Number.isFinite(score)) return "";
@@ -48,6 +67,9 @@ export default function Admin() {
   const [password, setPassword] = useState("");
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
+  // Whole-table spend, not the filtered page — see the note on the RPC in
+  // schema.sql. Null when the aggregate failed or Supabase is not configured.
+  const [costs, setCosts] = useState(null);
   const [state, setState] = useState("idle"); // idle|loading|ready|error
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
@@ -75,6 +97,7 @@ export default function Admin() {
     setToken(null);
     setRows([]);
     setTotal(0);
+    setCosts(null);
     setState("idle");
   }
 
@@ -86,6 +109,7 @@ export default function Admin() {
         const data = await adminCall({ action: "list", token: activeToken, ...filters });
         setRows(data.rows ?? []);
         setTotal(data.total ?? 0);
+        setCosts(data.costs ?? null);
         setState("ready");
       } catch (err) {
         if (err.status === 401) {
@@ -221,6 +245,33 @@ export default function Admin() {
         </button>
       </div>
 
+      {/* Spend across the whole table, not the filtered page. Deliberate: this
+          answers "what has the tool cost us", which should not move when
+          somebody types in the search box. */}
+      {costs && (
+        <div className="admin-totals">
+          <div className="admin-total">
+            <span className="admin-total-label">Total spend</span>
+            <span className="admin-total-value">{fmtTotal(costs.total_usd)}</span>
+            <span className="admin-total-note">{costs.reports ?? 0} reports priced</span>
+          </div>
+          <div className="admin-total">
+            <span className="admin-total-label">This month</span>
+            <span className="admin-total-value">{fmtTotal(costs.month_usd)}</span>
+          </div>
+          <div className="admin-total">
+            <span className="admin-total-label">Today</span>
+            <span className="admin-total-value">{fmtTotal(costs.today_usd)}</span>
+          </div>
+          <div className="admin-total">
+            <span className="admin-total-label">Average per report</span>
+            <span className="admin-total-value">
+              {costs.reports > 0 ? "$" + (Number(costs.total_usd) / costs.reports).toFixed(3) : "—"}
+            </span>
+          </div>
+        </div>
+      )}
+
       <form className="admin-filters" onSubmit={search}>
         <input
           type="text"
@@ -262,6 +313,7 @@ export default function Admin() {
               <th className="num">Score</th>
               <th className="num">Risk</th>
               <th className="num">Cost/yr</th>
+              <th className="num">API cost</th>
               <th>Stage</th>
               <th>Report</th>
             </tr>
@@ -289,6 +341,17 @@ export default function Admin() {
                 </td>
                 <td className="num">{Number.isFinite(row.audit_risk) ? `${row.audit_risk}/10` : "—"}</td>
                 <td className="num">{fmtMoney(row.annual_cost) || "—"}</td>
+                <td className="num nowrap">
+                  {fmtCost(row.report_cost_usd) ? (
+                    <span
+                      title={`${(row.report_input_tokens ?? 0).toLocaleString()} in / ${(row.report_output_tokens ?? 0).toLocaleString()} out`}
+                    >
+                      {fmtCost(row.report_cost_usd)}
+                    </span>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                </td>
                 <td>
                   <span className={`pill ${row.stage === "completed" ? "pill-done" : ""}`}>
                     {row.stage || "started"}
@@ -321,7 +384,7 @@ export default function Admin() {
             ))}
             {state === "ready" && !rows.length && (
               <tr>
-                <td colSpan={8} className="muted" style={{ textAlign: "center", padding: 30 }}>
+                <td colSpan={9} className="muted" style={{ textAlign: "center", padding: 30 }}>
                   Nothing matches that.
                 </td>
               </tr>

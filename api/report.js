@@ -34,6 +34,51 @@ export const config = { maxDuration: 60 };
 
 const MODEL = "claude-opus-5";
 
+// Anthropic list price for MODEL, dollars per million tokens. Cache writes are
+// 1.25x input and cache reads 0.1x, per the pricing docs.
+//
+// This table and MODEL have to move together — a model swap that leaves these
+// numbers behind produces a cost column that is confidently wrong, which is
+// worse than no cost column. There is no API that reports the dollar figure, so
+// it cannot be derived; it can only be kept in step by hand.
+const PRICE_PER_MTOK = {
+  input: 5.0,
+  output: 25.0,
+  cacheWrite: 6.25,
+  cacheRead: 0.5,
+};
+
+/**
+ * What this one report cost, from the usage the API reported. Returns null if
+ * the stream never produced usage, so a missing number is stored as NULL rather
+ * than as a confident $0.00.
+ */
+function costOf(usage) {
+  if (!usage) return null;
+  const input = usage.input_tokens ?? 0;
+  const output = usage.output_tokens ?? 0;
+  const cacheWrite = usage.cache_creation_input_tokens ?? 0;
+  const cacheRead = usage.cache_read_input_tokens ?? 0;
+
+  const dollars =
+    (input * PRICE_PER_MTOK.input +
+      output * PRICE_PER_MTOK.output +
+      cacheWrite * PRICE_PER_MTOK.cacheWrite +
+      cacheRead * PRICE_PER_MTOK.cacheRead) /
+    1_000_000;
+
+  return {
+    // Six decimals: a report is ~$0.09, so cents would round most of the
+    // signal away and the daily total would drift.
+    report_cost_usd: Math.round(dollars * 1e6) / 1e6,
+    // Cache tokens are folded into the input count rather than given their own
+    // columns — they are billing detail, and the cost figure already reflects
+    // the rate difference.
+    report_input_tokens: input + cacheWrite + cacheRead,
+    report_output_tokens: output,
+  };
+}
+
 // ── Payload validation: ids only, nothing free-form ─────────────────────────
 function cleanProfile(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -214,6 +259,7 @@ export default async function handler(req, res) {
   // of the wire: taking it from the stream means the stored text is what the
   // model wrote, not what a browser later claimed it wrote.
   let memo = "";
+  let usage = null;
 
   try {
     const stream = client.messages.stream({
@@ -232,6 +278,9 @@ export default async function handler(req, res) {
     });
 
     const final = await stream.finalMessage();
+    // The accumulated message carries the whole turn's usage, so this is the
+    // one place the true cost of a report is knowable.
+    usage = final.usage ?? null;
 
     if (final.stop_reason === "refusal") {
       res.write(
@@ -268,7 +317,13 @@ export default async function handler(req, res) {
   //
   // Reached on the failure path too: a memo that was cut off is still the memo
   // the prospect read, and a truncated one on the record is a signal in itself.
-  await deliverReport({ sessionId, email: leadEmail, report: memo, meta: pdfMeta });
+  await deliverReport({
+    sessionId,
+    email: leadEmail,
+    report: memo,
+    meta: pdfMeta,
+    cost: costOf(usage),
+  });
 
   if (!res.writableEnded) res.end();
 }

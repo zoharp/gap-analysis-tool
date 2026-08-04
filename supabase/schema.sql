@@ -83,7 +83,19 @@ create table if not exists public.gap_leads (
   -- never selects it in the list, only one row at a time (see LIST_COLUMNS).
   report_pdf       text,
   report_pdf_name  text,                    -- suggested download filename
-  report_pdf_bytes integer                  -- size before base64, for the UI
+  report_pdf_bytes integer,                 -- size before base64, for the UI
+
+  -- What this report cost to generate, from the usage the Anthropic API
+  -- reported for the turn. Computed in api/report.js against the price table
+  -- next to MODEL — there is no API that returns a dollar figure, so the rates
+  -- are held by hand and must move whenever MODEL does.
+  --
+  -- NULL means "not known" (an old row, or a stream that produced no usage) and
+  -- is deliberately different from 0.00. The admin totals ignore NULLs rather
+  -- than counting them as free.
+  report_cost_usd     numeric(10,6),
+  report_input_tokens  integer,             -- includes cache reads and writes
+  report_output_tokens integer
 );
 
 -- ── Migration for installs created before the enrichment release ────────────
@@ -114,6 +126,11 @@ alter table public.gap_leads add column if not exists report_pdf       text;
 alter table public.gap_leads add column if not exists report_pdf_name  text;
 alter table public.gap_leads add column if not exists report_pdf_bytes integer;
 
+-- v3.1.18 — what each report cost.
+alter table public.gap_leads add column if not exists report_cost_usd      numeric(10,6);
+alter table public.gap_leads add column if not exists report_input_tokens  integer;
+alter table public.gap_leads add column if not exists report_output_tokens integer;
+
 -- Backfill session_id on any pre-existing rows, then enforce the constraint the
 -- upsert depends on. Both statements are safe to re-run.
 update public.gap_leads
@@ -143,6 +160,33 @@ create index if not exists gap_leads_stage_idx      on public.gap_leads (stage);
 -- one are exactly the rows this index does not need to describe.
 create index if not exists gap_leads_has_pdf_idx
   on public.gap_leads (created_at desc) where report_pdf_name is not null;
+
+-- ── Spend totals for the admin screen ───────────────────────────────────────
+-- One round trip for the figures at the top of #admin. An RPC rather than a
+-- PostgREST aggregate because it is the whole table every time and the answer
+-- is four numbers — summing client-side would mean paging every row back just
+-- to add up one column.
+--
+-- Deliberately unfiltered: this is "what has this tool cost us", not "what do
+-- the rows on screen cost". A total that moved when you typed in the search box
+-- would not be the number anyone wants.
+create or replace function public.gap_report_costs()
+returns table (
+  reports    bigint,
+  total_usd  numeric,
+  today_usd  numeric,
+  month_usd  numeric
+)
+language sql
+stable
+as $$
+  select
+    count(*) filter (where report_cost_usd is not null),
+    coalesce(sum(report_cost_usd), 0),
+    coalesce(sum(report_cost_usd) filter (where created_at >= date_trunc('day', now())), 0),
+    coalesce(sum(report_cost_usd) filter (where created_at >= date_trunc('month', now())), 0)
+  from public.gap_leads;
+$$;
 
 -- ── Keep updated_at honest across the started → completed upsert ─────────────
 create or replace function public.gap_leads_touch()

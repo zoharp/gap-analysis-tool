@@ -1978,6 +1978,46 @@ input.hp {
   gap: 16px;
   margin-bottom: 18px;
 }
+/* Spend summary. Four figures across the top, wrapping to two columns on a
+   phone rather than shrinking to unreadable. */
+.admin-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.admin-total {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.admin-total-label {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 700;
+}
+.admin-total-value {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.admin-total-note {
+  font-size: 11px;
+  color: var(--text-3);
+}
+@media (max-width: 720px) {
+  .admin-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .admin-filters {
   display: flex;
   align-items: center;

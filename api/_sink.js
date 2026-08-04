@@ -96,7 +96,7 @@ async function buildPdf(meta, markdown) {
  * `meta` carries the scored figures for the PDF header — they come from the
  * server's own computeResults, not from the browser.
  */
-export async function deliverReport({ sessionId, email, report, meta }) {
+export async function deliverReport({ sessionId, email, report, meta, cost }) {
   const markdown = typeof report === "string" ? report.trim().slice(0, MAX_REPORT_CHARS) : "";
   if (!sessionId || !markdown) return 0;
 
@@ -107,7 +107,7 @@ export async function deliverReport({ sessionId, email, report, meta }) {
   // limit, and splitting the memo across two stores means two answers to
   // "what did we tell them". api/lead.js still posts the lead itself to both.
   const [result] = await Promise.allSettled([
-    patchLead(sessionId, { report: markdown, ...(pdf || {}) }),
+    patchLead(sessionId, { report: markdown, ...(pdf || {}), ...(cost || {}) }),
   ]);
 
   if (result.status === "rejected") {

@@ -62,6 +62,11 @@ export default function Results({
   const abortRef = useRef(null);
   const startedRef = useRef(false);
 
+  // "idle" is the pre-mount state and lasts milliseconds, but it is still a
+  // state in which no memo exists. An error is not pending: everything on the
+  // page is local (rule 2), so a failed memo should not block the PDF.
+  const reportPending = reportState === "idle" || reportState === "streaming";
+
   const shareUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
     return `${window.location.origin}${window.location.pathname}#r=${encodeState(profile, answers)}`;
@@ -487,8 +492,17 @@ export default function Results({
           <button className="btn btn-ghost" onClick={copyLink}>
             {copied ? "✓ Link copied" : "Copy share link"}
           </button>
-          <button className="btn btn-ghost" onClick={() => window.print()}>
-            Print / save PDF
+          {/* Printing mid-stream captures a half-written memo, and the reader
+              has no way to tell that is what happened — the PDF just ends. The
+              score, domains and quick wins are all rendered by now, so the only
+              thing being waited on is the memo. */}
+          <button
+            className="btn btn-ghost"
+            onClick={() => window.print()}
+            disabled={reportPending}
+            aria-busy={reportPending}
+          >
+            {reportPending ? "Generating…" : "Print / save PDF"}
           </button>
         </div>
       </div>

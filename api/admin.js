@@ -34,6 +34,13 @@ const TOKEN_TTL_SEC = 8 * 3600;
 // The list is a table on screen; anything past this is a scroll nobody does.
 const PAGE_SIZE = 100;
 
+// Columns added after the first release. PostgREST rejects the *entire* select
+// if one name is unknown, so naming these unconditionally would black out the
+// whole screen on a database that has not had schema.sql re-run — the drift
+// failure CLAUDE.md warns about, in read form. They are dropped and retried
+// instead, so an un-migrated table costs you the columns, not the page.
+const OPTIONAL_COLUMNS = ["report_cost_usd", "report_input_tokens", "report_output_tokens"];
+
 // Columns the list returns. `report_pdf` is deliberately absent — it is base64
 // and would make a 100-row page tens of megabytes. It is fetched one row at a
 // time by the `pdf` action instead.
@@ -61,7 +68,10 @@ const LIST_COLUMNS = [
   "demo_placement",
   "report_pdf_name",
   "report_pdf_bytes",
-].join(",");
+  ...OPTIONAL_COLUMNS,
+];
+
+const BASE_COLUMNS = LIST_COLUMNS.filter((c) => !OPTIONAL_COLUMNS.includes(c));
 
 function json(res, status, body) {
   res.status(status).json(body);
@@ -126,7 +136,6 @@ function verify(token, secret) {
 
 async function list(res, body) {
   const params = new URLSearchParams();
-  params.set("select", LIST_COLUMNS);
   params.set("order", "created_at.desc");
   params.set("limit", String(PAGE_SIZE));
   if (Number.isInteger(body?.offset) && body.offset > 0) {
@@ -144,10 +153,27 @@ async function list(res, body) {
   if (body?.completedOnly === true) params.set("stage", "eq.completed");
   if (body?.withReport === true) params.set("report_pdf_name", "not.is.null");
 
-  const r = await supabase(`gap_leads?${params}`, {
-    headers: { Prefer: "count=estimated" },
-  });
+  const fetchPage = async (columns) => {
+    params.set("select", columns.join(","));
+    return supabase(`gap_leads?${params}`, { headers: { Prefer: "count=estimated" } });
+  };
+
+  let r = await fetchPage(LIST_COLUMNS);
   if (!r) return json(res, 503, { error: "Supabase is not configured on the server." });
+
+  // 42703 is Postgres' undefined_column. Retry once without the columns added
+  // after the first release rather than failing the whole screen.
+  if (r.status === 400) {
+    const detail = await r.text();
+    if (detail.includes("42703")) {
+      console.warn("[admin] gap_leads is missing newer columns - re-run supabase/schema.sql");
+      r = await fetchPage(BASE_COLUMNS);
+    } else {
+      console.error("[admin] list failed:", r.status, detail);
+      return json(res, 502, { error: "Could not read the leads table." });
+    }
+  }
+
   if (!r.ok) {
     console.error("[admin] list failed:", r.status, await r.text());
     return json(res, 502, { error: "Could not read the leads table." });
@@ -161,7 +187,28 @@ async function list(res, body) {
     rows,
     total: Number.isFinite(total) ? total : rows.length,
     pageSize: PAGE_SIZE,
+    costs: await spend(),
   });
+}
+
+/**
+ * The spend figures for the header. Never throws — a failed aggregate should
+ * cost you the totals line, not the list of leads underneath it.
+ */
+async function spend() {
+  try {
+    const r = await supabase("rpc/gap_report_costs", { method: "POST", body: "{}" });
+    if (!r || !r.ok) {
+      if (r) console.error("[admin] cost totals failed:", r.status, await r.text());
+      return null;
+    }
+    // The function returns a one-row table, so PostgREST sends an array.
+    const [row] = await r.json();
+    return row ?? null;
+  } catch (err) {
+    console.error("[admin] cost totals failed:", err?.message || err);
+    return null;
+  }
 }
 
 async function pdf(res, body) {

@@ -121,7 +121,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.17`
+- **App:** `3.1.18`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -244,6 +244,17 @@ disclosure rather than a lost lead. Four things follow, and none are decorative:
   A password is only as good as the number of guesses allowed against it.
 - **The list never selects `report_pdf`.** One row at a time, through the `pdf`
   action. See the base64 gotcha below for why.
+- **Columns added after the first release are dropped and retried.** PostgREST
+  rejects the *whole* select on one unknown name, so `OPTIONAL_COLUMNS` are
+  removed and the query re-run when Postgres answers `42703`. An un-migrated
+  database costs you those columns, not the entire screen — the read-side twin
+  of the drift gotcha below. Add new columns to that list, not just to
+  `LIST_COLUMNS`.
+
+The header shows spend — total, this month, today, mean per report — from the
+`gap_report_costs()` RPC. It is **deliberately unfiltered**: it answers "what has
+this tool cost us", so it does not move when you type in the search box. A failed
+aggregate costs you the totals line and nothing else.
 
 The PDF opens in an `<iframe>` from a `blob:` URL — the browser's own viewer, no
 third-party script, and the bytes never leave the tab.
@@ -711,9 +722,23 @@ With no destination at all, leads appear only in the function log as
 **Re-run `supabase/schema.sql` before deploying a release that adds a column.**
 It is safe to re-run; the migration block is guarded.
 
-Cost is roughly **$0.09 per report** on `claude-opus-5` at `effort: "medium"`.
-To reduce it, drop effort to `"low"` or switch the model to `claude-sonnet-5` in
-`api/report.js`.
+### What a report costs
+
+**Stop estimating this — the number is measured.** `api/report.js` reads
+`final.usage` off the stream and prices it against `PRICE_PER_MTOK`, and the
+figure is stored per row in `gap_leads.report_cost_usd`. The `#admin` header
+shows total, this-month, today and mean-per-report.
+
+At Claude Opus 5 list price — **$5.00 / MTok in, $25.00 / MTok out**, cache
+writes 1.25× input and cache reads 0.1× — a report at ~3,000 in and ~2,400 out
+is **≈ $0.075**. So `MAX_REPORTS_PER_DAY = 300` is a worst case near **$22/day**.
+
+To reduce it: drop `effort` to `"low"`, or switch `MODEL` to `claude-sonnet-5`.
+
+> **`PRICE_PER_MTOK` and `MODEL` must move together.** No API returns a dollar
+> figure, so the rates are held by hand next to the model id. Swapping the model
+> and leaving the table behind gives a cost column that is confidently wrong,
+> which is worse than not having one.
 
 ---
 

@@ -110,7 +110,11 @@ export default function Results({
     if (startedRef.current) return;
     startedRef.current = true;
 
-    onCaptureLead?.(leadSnapshot);
+    // captureLead returns the session id it posted under, minting one if this
+    // is somehow the first post. /api/report needs it to file the finished memo
+    // against this same record — without it the memo is generated, read once
+    // and lost.
+    const sessionId = onCaptureLead?.(leadSnapshot) ?? "";
 
     const ctl = new AbortController();
     abortRef.current = ctl;
@@ -126,6 +130,10 @@ export default function Results({
         // never lets this value near the prompt. Absent on a share link, which
         // is why that quota is optional server-side.
         email: lead?.email ?? "",
+        // Storage only: which lead record the finished memo belongs to. Like
+        // `email` it is an id, never prompt input. Empty on a share link, where
+        // there is no lead row to file anything against.
+        sessionId: lead?.email ? sessionId : "",
         brief: brief?.ok ? brief.markdown : "",
       },
       setReport,

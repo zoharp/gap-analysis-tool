@@ -12,8 +12,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { PROFILE_QUESTIONS } from "../src/data/profile.js";
 import { questionsFor } from "../src/data/questions.js";
-import { computeResults } from "../src/lib/scoring.js";
+import { computeResults, encodeState } from "../src/lib/scoring.js";
 import { buildReportPrompt } from "../src/lib/prompt.js";
+import { deliverReport } from "./_sink.js";
+import { captchaOk } from "./_captcha.js";
 import {
   DAY,
   HOUR,
@@ -105,6 +107,12 @@ export default async function handler(req, res) {
     }
   }
 
+  // The spam check goes ahead of validation and quotas: this is the endpoint
+  // that spends money, and a caller that cannot prove it ran our page has no
+  // business reaching the payload logic at all. Its own replay counter is keyed
+  // on the token, so it cannot eat a real prospect's report allowance.
+  if (!(await captchaOk(req, res, body))) return;
+
   const profile = cleanProfile(body?.profile);
   if (!profile) {
     res.status(400).json({ error: "Incomplete or invalid profile." });
@@ -160,13 +168,45 @@ export default async function handler(req, res) {
     typeof body?.brief === "string" ? body.brief.slice(0, 4000) : "";
 
   const results = computeResults(profile, answers, rate);
-  const prompt = buildReportPrompt(results, cleanLead(body?.lead), brief);
+  const leadName = cleanLead(body?.lead);
+  const prompt = buildReportPrompt(results, leadName, brief);
+
+  // Ids only, used to find the lead row the finished memo belongs to. Neither
+  // goes near the prompt — `email` is already the quota key above, and this is
+  // its second and last read.
+  const sessionId = typeof body?.sessionId === "string" ? body.sessionId.trim().slice(0, 80) : "";
+  const leadEmail = typeof body?.email === "string" ? body.email.trim().slice(0, 200) : "";
+
+  // Everything the PDF header needs, taken from the score this function just
+  // derived rather than from the browser — the file has to agree with the page,
+  // and the page's numbers are recomputed here anyway (rule 2). The share link
+  // is re-encoded from the same validated id-maps for the same reason.
+  const proto = (req.headers["x-forwarded-proto"] || "https").toString().split(",")[0];
+  const host = (req.headers["x-forwarded-host"] || req.headers.host || "").toString().split(",")[0];
+  const pdfMeta = {
+    company: leadName.company,
+    name: leadName.name,
+    score: results.overall,
+    band: results.band.label,
+    auditRisk: results.auditRisk,
+    annualCost: results.effort.annualCost,
+    weakest: results.weakest.map((d) => d.domain).join(", "),
+    shareUrl: host ? `${proto}://${host}/#r=${encodeState(profile, answers)}` : "",
+    completedAt: new Date().toISOString(),
+  };
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-transform");
   res.setHeader("X-Accel-Buffering", "no");
 
   const client = new Anthropic();
+
+  // The memo is the one artefact this tool produces that is not regenerable
+  // from the stored id-maps — a second run of the same answers writes different
+  // prose. So keep a copy of what the prospect actually saw, on the server side
+  // of the wire: taking it from the stream means the stored text is what the
+  // model wrote, not what a browser later claimed it wrote.
+  let memo = "";
 
   try {
     const stream = client.messages.stream({
@@ -180,6 +220,7 @@ export default async function handler(req, res) {
     });
 
     stream.on("text", (delta) => {
+      memo += delta;
       res.write(delta);
     });
 
@@ -190,16 +231,37 @@ export default async function handler(req, res) {
         "\n\n_The assessment engine declined to complete this report. Please contact us directly and we will produce it manually._",
       );
     }
-    res.end();
   } catch (err) {
     console.error("[report] generation failed:", err?.message || err);
-    if (res.headersSent && res.writableEnded === false) {
-      res.write(
-        "\n\n_The report was interrupted. Your score and findings above are complete and unaffected - reload to try the written assessment again._",
-      );
-      res.end();
-    } else {
+    if (!res.headersSent) {
       res.status(502).json({ error: "Report generation failed." });
+      return; // nothing was generated, so there is nothing to store
     }
+    res.write(
+      "\n\n_The report was interrupted. Your score and findings above are complete and unaffected - reload to try the written assessment again._",
+    );
   }
+
+  // Stored BEFORE the response is closed, not after.
+  //
+  // The obvious place for this is after res.end(): the prospect has the whole
+  // memo on screen by then, so nothing here could delay the page. It does not
+  // work. `vercel dev` tears the function's child process down the moment the
+  // response ends — visible as a libuv assertion in the dev server log — so the
+  // await never resolves and nothing is ever written. Vercel's own runtime may
+  // well keep the invocation alive until the handler returns, but a storage
+  // path that only works on one of the two runtimes is not one we can verify,
+  // and "it should work in production" is not a thing to find out in production.
+  //
+  // The cost of doing it here is that the request stays open for the render
+  // plus the write (~1.5s). The client has already received and rendered every
+  // token, so all the prospect sees is the streaming cursor blinking a moment
+  // longer. The write is capped by DELIVER_TIMEOUT_MS in _sink.js, which keeps
+  // the worst case comfortably inside the 60s maxDuration.
+  //
+  // Reached on the failure path too: a memo that was cut off is still the memo
+  // the prospect read, and a truncated one on the record is a signal in itself.
+  await deliverReport({ sessionId, email: leadEmail, report: memo, meta: pdfMeta });
+
+  if (!res.writableEnded) res.end();
 }

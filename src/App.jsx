@@ -6,11 +6,13 @@ import Intro from "./screens/Intro.jsx";
 import Profile from "./screens/Profile.jsx";
 import Assessment from "./screens/Assessment.jsx";
 import Results from "./screens/Results.jsx";
+import Admin from "./screens/Admin.jsx";
 import { CONSENT_VERSION } from "./data/legal.js";
 import { PROFILE_QUESTIONS, asArray, profileIsComplete } from "./data/profile.js";
 import { questionsFor } from "./data/questions.js";
 import { decodeState } from "./lib/scoring.js";
 import { submitLead } from "./lib/api.js";
+import { warmCaptcha } from "./lib/captcha.js";
 import { clear, load, save } from "./lib/storage.js";
 
 // `consent` / `consentAt` are part of the lead because they are stored with it:
@@ -36,11 +38,28 @@ export default function App() {
   const [briefState, setBriefState] = useState("idle"); // idle|loading|ready|failed
   const [sessionId, setSessionId] = useState("");
   const [booted, setBooted] = useState(false);
+  // The internal records screen. Not a step in the flow and not linked from
+  // anywhere — it is reachable by typing #admin and by nothing else. The actual
+  // control is the password on /api/admin; this only keeps it off the page a
+  // prospect is looking at.
+  const [admin, setAdmin] = useState(
+    () => typeof window !== "undefined" && window.location.hash === "#admin",
+  );
+
+  // The invisible spam check, started as early as there is a page. It takes a
+  // few hundred milliseconds of arithmetic and every API call needs the answer,
+  // so it runs on the landing screen and is long finished by the time anything
+  // is posted — including on a share link, which reaches the report call within
+  // a second of boot. It never throws and never blocks (src/lib/captcha.js).
+  useEffect(() => {
+    warmCaptcha();
+  }, []);
 
   // ── Boot: a #r=… share link wins over saved local progress ────────────────
   useEffect(() => {
     const applyHash = () => {
       const hash = window.location.hash;
+      setAdmin(hash === "#admin");
       if (!hash.startsWith("#r=")) return false;
       const shared = decodeState(hash.slice(3));
       if (!shared || !profileIsComplete(shared.profile)) return false;
@@ -170,6 +189,9 @@ export default function App() {
     if (window.location.hash) {
       window.history.replaceState(null, "", window.location.pathname);
     }
+    // replaceState fires no hashchange, so the listener that normally tracks
+    // this will not run — leaving #admin would strand the header's Home button.
+    setAdmin(false);
     setLead(EMPTY_LEAD);
     setProfile({});
     setAnswers({});
@@ -178,6 +200,18 @@ export default function App() {
     setBriefState("idle");
     setSessionId("");
     setStep(0);
+  }
+
+  // The records screen replaces the whole flow rather than sitting inside it —
+  // it is a different application that happens to share a bundle.
+  if (admin) {
+    return (
+      <>
+        <Header step={0} progress={0} onHome={restart} />
+        <Admin />
+        <SiteFooter />
+      </>
+    );
   }
 
   return (

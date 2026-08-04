@@ -74,7 +74,11 @@ export default function Assessment({ profile, answers, setAnswers, onDone, onBac
       <h2 className="assess-q">{q.q}</h2>
       <p className="assess-help">{q.help}</p>
 
-      <div className="opts" role="radiogroup" aria-label={q.q}>
+      <div
+        className={q.layout === "compact" ? "opts opts-compact" : "opts"}
+        role="radiogroup"
+        aria-label={q.q}
+      >
         {q.options.map((o, i) => {
           const on = answers[q.id] === o.id;
           return (

@@ -12,6 +12,7 @@
 //   HUBSPOT_TOKEN                         → create/update a HubSpot contact
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { captchaOk } from "./_captcha.js";
 import {
   DAY,
   HOUR,
@@ -224,6 +225,12 @@ export default async function handler(req, res) {
     res.status(200).json({ ok: true }); // lie: a bot learns nothing from this
     return;
   }
+
+  // Proof that a real browser ran our page, not a script posting JSON. Checked
+  // before anything else costs us: it is one HMAC and one hash. It fails open
+  // when the server has no secret to sign with, so a misconfiguration cannot be
+  // the thing that loses a lead — see api/_captcha.js.
+  if (!(await captchaOk(req, res, body))) return;
 
   const email = str(body?.email, 200).toLowerCase();
   if (!EMAIL_RE.test(email)) {

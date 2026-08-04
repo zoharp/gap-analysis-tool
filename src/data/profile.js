@@ -75,8 +75,7 @@ export const PROFILE_QUESTIONS = [
     options: [
       { id: "paper", label: "Paper and binders", sub: "Wet signatures", icon: "binder" },
       { id: "files", label: "Files and email", sub: "Word, Excel, shared drive", icon: "envelope" },
-      { id: "cloud_docs", label: "SharePoint or Drive", sub: "Cloud storage", icon: "cloud" },
-      { id: "general_tools", label: "Jira, Confluence, Monday", sub: "General-purpose tools", icon: "blocks" },
+      { id: "cloud_docs", label: "SharePoint, Drive, Jira", sub: "General-purpose tools", icon: "cloud" },
       { id: "esign", label: "DocuSign or similar", sub: "E-signature only", icon: "signature" },
       { id: "eqms", label: "A dedicated eQMS", sub: "Purpose-built platform", icon: "shieldCheck" },
     ],
@@ -121,8 +120,7 @@ export const SIZE_META = {
 export const SYSTEM_META = {
   paper: { label: "Paper and binders", maturity: 0 },
   files: { label: "Files and email", maturity: 1 },
-  cloud_docs: { label: "SharePoint / Google Drive", maturity: 2 },
-  general_tools: { label: "Jira / Confluence / Monday", maturity: 2 },
+  cloud_docs: { label: "SharePoint / Drive / Jira", maturity: 2 },
   esign: { label: "DocuSign or similar", maturity: 2 },
   eqms: { label: "Dedicated eQMS", maturity: 4 },
 };

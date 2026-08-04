@@ -60,7 +60,30 @@ create table if not exists public.gap_leads (
   -- from the scanner, this says who clicked even when they never booked.
   demo_clicked     boolean not null default false,
   demo_clicked_at  timestamptz,
-  demo_placement   text                     -- 'quick_wins' | 'footer_cta'
+  demo_placement   text,                    -- 'quick_wins' | 'footer_cta'
+
+  -- The written memo, as markdown, PATCHed in by api/report.js once the model
+  -- has finished streaming it (api/_sink.js). Not written by api/lead.js — the
+  -- text does not exist yet at either of its posts.
+  --
+  -- It is the one artefact here that is NOT regenerable from profile + answers:
+  -- a second run of the same answers writes different prose. That is why it is
+  -- stored rather than recomputed.
+  report           text,
+
+  -- The PDF rendered from that memo, base64, written in the same PATCH.
+  --
+  -- Base64 in `text` rather than `bytea` on purpose: PostgREST speaks JSON, and
+  -- a bytea round-trips as a hex string that is LONGER than base64 and has to be
+  -- decoded by hand at both ends. The admin screen wants base64 anyway — that is
+  -- what turns into a Blob in the browser.
+  --
+  -- Roughly 30-55KB a row after encoding. Postgres TOASTs it out of line, so it
+  -- costs nothing on a query that does not select it; api/admin.js deliberately
+  -- never selects it in the list, only one row at a time (see LIST_COLUMNS).
+  report_pdf       text,
+  report_pdf_name  text,                    -- suggested download filename
+  report_pdf_bytes integer                  -- size before base64, for the UI
 );
 
 -- ── Migration for installs created before the enrichment release ────────────
@@ -82,6 +105,14 @@ alter table public.gap_leads add column if not exists consent_version text;
 alter table public.gap_leads add column if not exists demo_clicked    boolean not null default false;
 alter table public.gap_leads add column if not exists demo_clicked_at timestamptz;
 alter table public.gap_leads add column if not exists demo_placement  text;
+
+-- v3.1.12 — the written memo, stored rather than discarded.
+alter table public.gap_leads add column if not exists report           text;
+
+-- v3.1.13 — the rendered PDF, in the database rather than in Drive.
+alter table public.gap_leads add column if not exists report_pdf       text;
+alter table public.gap_leads add column if not exists report_pdf_name  text;
+alter table public.gap_leads add column if not exists report_pdf_bytes integer;
 
 -- Backfill session_id on any pre-existing rows, then enforce the constraint the
 -- upsert depends on. Both statements are safe to re-run.
@@ -107,6 +138,11 @@ create index if not exists gap_leads_created_at_idx on public.gap_leads (created
 create index if not exists gap_leads_email_idx      on public.gap_leads (email);
 create index if not exists gap_leads_score_idx      on public.gap_leads (score);
 create index if not exists gap_leads_stage_idx      on public.gap_leads (stage);
+
+-- The admin screen's "has a report" filter. Partial, because the rows without
+-- one are exactly the rows this index does not need to describe.
+create index if not exists gap_leads_has_pdf_idx
+  on public.gap_leads (created_at desc) where report_pdf_name is not null;
 
 -- ── Keep updated_at honest across the started → completed upsert ─────────────
 create or replace function public.gap_leads_touch()

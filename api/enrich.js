@@ -17,6 +17,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import dns from "node:dns/promises";
+import { captchaOk } from "./_captcha.js";
 import {
   DAY,
   HOUR,
@@ -334,6 +335,10 @@ export default async function handler(req, res) {
       return;
     }
   }
+
+  // Costs an Anthropic call AND makes us fetch a third-party site on the
+  // caller's say-so, so it gets the same proof-of-a-real-browser as the rest.
+  if (!(await captchaOk(req, res, body))) return;
 
   let raw = typeof body?.url === "string" ? body.url.trim().slice(0, 400) : "";
   if (!raw) {

@@ -1,5 +1,67 @@
 [
   {
+    "version": "3.1.16",
+    "date": "2026-08-04",
+    "changes": [
+      "🐛 **The report and its PDF were never actually stored** - the write ran after `res.end()`, on the reasoning that the invocation outlives the response, and `vercel dev` tears the function's child process down at exactly that point. Every local run streamed a perfect memo and saved nothing, silently. It now runs before the response closes, which costs about 1.5s of open connection the prospect cannot see and works on both runtimes.",
+      "✨ **\"Open in a tab\" beside the PDF viewer** - whether a browser paints a PDF inside a frame is the browser's decision, not ours. A plain tab always works, so the escape hatch is there by default rather than something to go looking for.",
+      "🐛 **`computeResults(null, ...)` threw** - unreachable from any real caller, since the API validates the profile first, but \"garbage input does not throw\" is the scoring engine's stated contract and now it holds."
+    ]
+  },
+  {
+    "version": "3.1.15",
+    "date": "2026-08-04",
+    "changes": [
+      "🔄 **Every question now asks what you do, not what you fail to do** - all 14 stems were rewritten around the moment of exposure (\"an auditor asks who approved your latest SOP, and when\") rather than around a shortfall. An accusing stem makes people round their answer upward, and the score is the one thing in the report that has to be real. The consequence moved into the help line, and it leads on the finding, the blocked submission or the missed reportability clock - with cost second.",
+      "✨ **Four new questions, three of them one tap** - `capa_overdue` (\"how many CAPAs are past their due date right now?\" - \"we would have to go and check\" is the honest answer and the whole point), `training_ack` (how read-and-understood is recorded against a revision), `nonconformance` (what happens when a part or batch is rejected, hardware only) and `sync_effort`, which only fires when the profile step already said two or more tools are in use.",
+      "✨ **Short questions render as a chip row** - a new `layout: \"compact\"` puts three or four brief options on one or two lines instead of stacked full-width cards. Four questions use it, so the 15-question assessment is fewer screens than the 12-question one it replaces. Below 561px it falls back to stacked, because two chips per row on a phone wrap mid-phrase.",
+      "🔄 **`MAX_QUESTIONS` 12 → 15, 18 questions defined** - a pre-market SaMD company answers 12, an on-market hardware+software company with several tools answers 15. The low-end weights are set so the three that drop are `supplier`, `testing` and `pms`, in that order; everything else is never evicted.",
+      "🗑️ **Two option ids retired, four questions re-laddered** - `part11.esign_only` and `dhf.index` are gone (both folded into their neighbours), and `requirements`, `dhf`, `risk` and `capa` now answer in elapsed time or in what triggers automatically rather than in tool names. A share link minted before this release drops any retired answer and scores on the rest.",
+      "🔄 **The landing page promises 15 questions and 18 domains** - it said eleven and thirteen, both of which are now wrong."
+    ]
+  },
+  {
+    "version": "3.1.14",
+    "date": "2026-08-04",
+    "changes": [
+      "✨ **An invisible captcha on all three endpoints** — the browser must present a challenge token this server signed, plus a proof of work over it, before `/api/lead`, `/api/report` or `/api/enrich` will answer. The prospect sees nothing and clicks nothing: it is solved in the background while the landing page is on screen and reused for the session, so it costs no completions and adds no field to the form.",
+      "✨ **`GET /api/challenge` issues the challenge** — stateless, nothing stored. The token carries its own salt, expiry and difficulty under an HMAC, so verifying is one hash and one HMAC while forging means searching for a 16-zero-bit sha256 prefix. `verify_deploy.py` now checks this route and fails the deploy if it cannot issue or is not enforcing.",
+      "🔄 **It fails open when unconfigured, and says so** — with no `CAPTCHA_SECRET` the key is derived from whichever server secret the deployment already has, so it works with no new environment variables; with none at all the routes let the post through and log a warning rather than rejecting every prospect. `CAPTCHA_DISABLED=1` is the manual kill switch, `CAPTCHA_BITS` the difficulty and `MAX_CAPTCHA_USES` the replay ceiling.",
+      "🔄 **A rejection is retried once, automatically** — the routes answer `403` with `X-Captcha: retry`, and `src/lib/api.js` mints a fresh token and re-sends. A token lasts thirty minutes and an unhurried assessment will outlive it, so this path is the normal case, not the error case."
+    ]
+  },
+  {
+    "version": "3.1.13",
+    "date": "2026-08-04",
+    "changes": [
+      "✨ **A real PDF of every report, stored in the database** - `api/_pdf.js` draws it with pdf-lib during the same call that wrote the memo, and it lands in `gap_leads.report_pdf` as base64. No headless browser, no Drive, no second copy of the data: roughly a second of render and about 35KB a report.",
+      "✨ **An admin screen at `#admin`** - password-protected list of every lead with score, risk, modelled cost, demo clicks and consent, searchable by company or email, with View and Download on each stored report. The PDF opens in the browser's own viewer from a blob URL, so the bytes never leave the tab.",
+      "🔄 **Supabase is now the store** - the memo and its PDF go to `gap_leads` only. The Google Sheet still receives the lead itself and is untouched, but splitting the report across two stores meant two answers to \"what did we tell them\".",
+      "🔄 **`gap_leads` gains `report_pdf`, `report_pdf_name` and `report_pdf_bytes`** - re-run `supabase/schema.sql`. With Supabase configured the rate-limit ceilings are also real for the first time; they were per-instance while no shared store existed.",
+      "🔄 **`ADMIN_PASSWORD` is required for the admin area** - unset, `/api/admin` refuses everything with 503 rather than looking protected while it is not. Login is capped at 10 attempts per IP per hour and mints an 8-hour signed token, so the password travels once per session.",
+      "🐛 **The markdown table parser could hang** - a pipe row with no `|---|` separator under it matched no branch and advanced no cursor, spinning forever. Found by the renderer's own test, before it ever ran on a real memo."
+    ]
+  },
+  {
+    "version": "3.1.12",
+    "date": "2026-08-04",
+    "changes": [
+      "✨ **The written report is kept** - the memo was streamed to the prospect once and then lost, so nothing on our side ever saw what the tool actually told them. `api/report.js` now accumulates the stream as it sends it and files the finished text against the same lead record, in a new `report` column.",
+      "✨ **A PDF of every report, in Drive** - the Google Sheet script renders the memo plus the headline numbers, the share link and the disclaimer into a PDF and writes the link into a new `reportPdf` column. Google's own HTML converter does it, so there is no headless browser and no serverless cost. Run `backfillPdfs` once from the script editor to grant the Drive scope, then redeploy the web app.",
+      "🔄 **Three posts per assessment, still one row** - the memo arrives after `started` and `completed`, keyed on the same `sessionId`. Supabase takes it as a PATCH rather than an upsert, so a share-link visitor with no lead row is a harmless no-op instead of a rejected insert.",
+      "🔄 **`gap_leads` gains `report`** - re-run `supabase/schema.sql`. Unlike previous column changes this one degrades gently: the memo PATCH is a separate call from the lead insert, so an un-migrated table loses the memo and logs it, but still keeps the lead.",
+      "⚡ **The memo is stored after the response closes** - the delivery runs once `res.end()` has flushed, capped at 15s, so the prospect waits for none of it and it cannot be what hits the 60s serverless ceiling."
+    ]
+  },
+  {
+    "version": "3.1.11",
+    "date": "2026-08-04",
+    "changes": [
+      "🔄 **No question offers more than five answers** - `doc_control`, `part11` and `capa` each carried six, and the profile step's tool picker carried six. Each pair merged was already scored identically, so the maths is unchanged; a shorter list is read rather than skimmed, and every extra option on a click-through assessment costs completions.",
+      "🗑️ **Four option ids retired** - `doc_control.wet_sig` folds into `email` (\"Email or wet-signed approvals\"), `part11.unaware` into `no_trail`, `capa.email` into `none`, and the profile's `general_tools` into `cloud_docs` (\"SharePoint, Drive, Jira\"). A share link minted before this release that selected one of the retired ids now drops that single answer and scores on the rest - the link still opens and the report still generates."
+    ]
+  },
+  {
     "version": "3.1.10",
     "date": "2026-08-02",
     "changes": [

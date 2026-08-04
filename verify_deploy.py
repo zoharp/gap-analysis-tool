@@ -338,6 +338,24 @@ def verify(before, explicit=None):
         else:
             print(f"  [OK]   {route} -> {status} (expected 405 for GET)")
 
+    # --- The spam check must be able to hand out a challenge ---------------
+    # Unlike the three routes above, a GET here is the real thing: no browser
+    # can post anywhere without one, so a 404 or a 500 takes the whole tool
+    # down. It costs nothing to serve and spends no Anthropic call.
+    status, body_txt, headers = fetch(base + "/api/challenge")
+    if status == 200 and '"ok"' in (body_txt or ""):
+        disabled = '"disabled"' in body_txt
+        note = " (issuing, but NOT ENFORCED - no secret configured)" if disabled else ""
+        print(f"  [OK]   /api/challenge -> 200{note}")
+        if disabled:
+            failures.append("/api/challenge -> 200 but the spam check is not enforced")
+    elif is_protected(status, headers):
+        failures.append(f"/api/challenge -> {status} (behind deployment protection, not verified)")
+        print(f"  [??]   /api/challenge -> {status} (deployment protection, cannot verify)")
+    else:
+        failures.append(f"/api/challenge -> {status} (spam check cannot issue)")
+        print(f"  [FAIL] /api/challenge -> {status}")
+
     # --- Social card ------------------------------------------------------
     status, _, headers = fetch(base + "/og.png")
     ctype = (headers.get("Content-Type") or "").lower()

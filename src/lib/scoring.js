@@ -88,6 +88,14 @@ function auditRisk(overall, profile) {
  * results screen and the AI prompt need.
  */
 export function computeResults(profile, answers, hourlyRate) {
+  // A null profile threw on the first `when()` predicate that read a field. No
+  // caller passes one — api/report.js validates against the question bank first
+  // and 400s, and the UI always holds an object — but "garbage input does not
+  // throw" is the engine's stated contract, and an empty profile is a defined
+  // case (it scores 0) rather than a crash.
+  profile = profile ?? {};
+  answers = answers ?? {};
+
   const asked = questionsFor(profile);
   const domains = asked
     .map((q) => scoreQuestion(q, answers[q.id]))

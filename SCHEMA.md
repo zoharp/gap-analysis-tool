@@ -18,13 +18,21 @@ human-readable companion; the two must be updated together.
 
 ## `public.gap_leads`
 
-One row per assessment. The app posts **twice** against the same `session_id` —
-once when the details step is submitted, and again from the results screen with
-the score attached — and `api/lead.js` upserts on `on_conflict=session_id`, so
-the two posts collapse into a single row.
+One row per assessment. The app posts **three times** against the same
+`session_id`:
+
+1. `stage: "started"` when the details step is submitted — `api/lead.js`, insert.
+2. `stage: "completed"` from the results screen with the score attached —
+   `api/lead.js` again, upserting on `on_conflict=session_id`.
+3. The written memo, once `/api/report` has finished streaming it — a **PATCH**
+   from `api/_sink.js`, touching the `report` column and nothing else.
 
 That is why the lead survives an abandoned assessment: the first post has already
 landed by the time the questions start.
+
+The third is a PATCH rather than an upsert on purpose. An upsert would insert a
+bare row when no lead exists (a share-link visitor), and that row would violate
+`email not null`; a PATCH that matches nothing is a harmless no-op.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -55,10 +63,35 @@ landed by the time the questions start.
 | `demo_clicked` | `boolean` | Clicked through to book a demo from the results screen. Only ever turns on. |
 | `demo_clicked_at` | `timestamptz` | When they clicked. |
 | `demo_placement` | `text` | Which button: `quick_wins` (under the quick wins) or `footer_cta` (foot of the page). Validated against that fixed list server-side. |
+| `report` | `text` | The written memo as markdown. **Not written by `api/lead.js`** — it does not exist yet at either of its posts. `api/report.js` PATCHes it in after the stream closes, via [`api/_sink.js`](api/_sink.js). The only field here that is not regenerable from `profile` + `answers`. |
+| `report_pdf` | `text` | The rendered PDF, **base64**, written in the same PATCH. ~30-55KB a row encoded. See the note below on why it is not `bytea`. |
+| `report_pdf_name` | `text` | Suggested download filename. Doubles as the "has a report" flag — it is cheap to select, `report_pdf` is not. |
+| `report_pdf_bytes` | `integer` | Size before base64, shown in the admin list. |
+
+### Why the PDF is base64 in a `text` column
+
+Three alternatives were on the table and this one wins on the access pattern:
+
+- **`bytea`** — PostgREST speaks JSON, so bytes round-trip as a hex string that
+  is *longer* than base64 and has to be decoded by hand at both ends. The admin
+  screen wants base64 regardless, because that is what becomes a `Blob`.
+- **Supabase Storage** — the conventional answer, and the right one at volume.
+  It adds a second thing to back up, a second set of access rules, and a signed
+  URL to expire. At this size the database is simpler and the row stays whole.
+- **Regenerate on demand** — the memo is stored, so the PDF *could* be redrawn
+  per download. But then the file a prospect might have been sent and the file
+  we hold could differ after any change to `_pdf.js`, which is exactly the
+  property a stored report should not have.
+
+Postgres TOASTs the column out of line, so it costs nothing on a query that does
+not select it. **Never `select=*` on this table from a list view** —
+`api/admin.js` names its columns for that reason.
 
 ### Indexes
 
-`created_at desc`, `email`, `score`, `stage`.
+`created_at desc`, `email`, `score`, `stage`, plus a partial
+`created_at desc where report_pdf_name is not null` behind the admin screen's
+"has a report" filter.
 
 ### Row level security
 
@@ -128,6 +161,18 @@ new `gap_rate_limits` table with its `gap_rate_hit()` function. **Re-run
 columns on every post, and Supabase rejects the whole insert on an unknown
 column, so an un-migrated table loses every lead.
 
+v3.1.12 adds `report`; v3.1.13 adds `report_pdf`, `report_pdf_name` and
+`report_pdf_bytes`. These degrade gently rather than losing data: the memo PATCH
+is a separate call from the lead insert, so on an un-migrated table it fails on
+its own and logs `[report] memo delivery failed`, while the lead itself still
+lands. Re-run `schema.sql` and the next assessment stores its memo and file.
+
+### Reading it back
+
+`api/admin.js` is the only reader, behind `ADMIN_PASSWORD`, served to
+[`src/screens/Admin.jsx`](src/screens/Admin.jsx) at `#admin`. Nothing in the
+browser ever holds a Supabase key — see § The admin screen in `CLAUDE.md`.
+
 ---
 
 ## Not stored anywhere
@@ -139,8 +184,8 @@ Worth stating explicitly, because it is a design decision and not an omission:
 | In-progress answers | `localStorage`, 7-day expiry (`src/lib/storage.js`) |
 | Score, findings, cost model | Recomputed on demand from profile + answers |
 | Shared results | Encoded in the URL hash — no server lookup |
-| The written report | Streamed once, never persisted |
 
-If you later want reports retained, add a `report_markdown text` column and post
-it from the results screen — but note the report is regenerable from
-`profile` + `answers` alone, which is cheaper than storing it.
+The written report **is** now persisted, in `gap_leads.report` — see above. It is
+taken from the stream inside `api/report.js`, not posted back by the browser, so
+the stored text is what the model wrote rather than what a client later claimed
+it wrote.

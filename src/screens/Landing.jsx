@@ -16,7 +16,7 @@ const FEATURES = [
   {
     icon: "stopwatch",
     title: "90 seconds",
-    body: "Eleven questions. No typing, no uploads.",
+    body: "Fifteen questions, most a single tap. No typing, no uploads.",
   },
   {
     icon: "memo",
@@ -47,7 +47,7 @@ export default function Landing({ onStart }) {
             How audit-ready are you, <span className="accent">really?</span>
           </h1>
           <p className="lead">
-            Eleven questions about how your quality system actually works today -
+            Fifteen questions about how your quality system actually works today -
             not how the SOP says it works. You get a scored gap analysis mapped
             to the clauses an auditor would cite.
           </p>
@@ -60,13 +60,13 @@ export default function Landing({ onStart }) {
 
           <div className="hero-meta">
             <span className="hero-meta-item">
-              <b>11</b> questions
+              <b>15</b> questions
             </span>
             <span className="hero-meta-item">
               <b>0</b> documents to upload
             </span>
             <span className="hero-meta-item">
-              <b>13</b> quality domains scored
+              <b>18</b> quality domains scored
             </span>
             {/* "No gate on the report" tested badly - nobody outside marketing
                 reads "gate" as "sign-up wall". */}

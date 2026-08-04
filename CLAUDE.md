@@ -3,7 +3,7 @@
 Public-facing lead-generation tool for medical device companies.
 
 **Flow:** landing → details (name, company, email, optional website) → product
-profile (5 click questions) → assessment (9–12 click questions) → results
+profile (5 click questions) → assessment (12–15 click questions) → results
 (deterministic score, then a streamed auditor memo).
 
 The lead is captured at the **details** step, not behind a gate at the end, so an
@@ -121,7 +121,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.10`
+- **App:** `3.1.16`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -153,15 +153,18 @@ On every change:
 
 ## Abuse protection
 
-All of it lives in `api/_guard.js`. Four layers, each stopping something the
-others do not — read the header comment there before changing any of it.
+Most of it lives in `api/_guard.js`; the captcha is its own file,
+`api/_captcha.js`. Six layers, each stopping something the others do not — read
+the header comment in both before changing any of it.
 
 | Layer | What it stops | Where |
 |---|---|---|
 | Honeypot (`hp`) | Form-filling bots | hidden input in `Intro.jsx`, checked in `api/lead.js` |
+| Invisible captcha | Anything that never ran our page — curl, scripted JSON posts | `captchaOk()` on lead/report/enrich, issued by `/api/challenge` |
 | Consent required | Any post that did not come from our form | `api/lead.js`, 400 without `consent: true` |
-| Origin check | A page on someone else's domain driving our endpoints | `originOk()` on `/api/report` + `/api/enrich` |
-| Counting quotas | Volume, from any source | `limit()` on all three routes |
+| Origin check | A page on someone else's domain driving our endpoints | `originOk()` on `/api/report`, `/api/enrich` + `/api/admin` |
+| Counting quotas | Volume, from any source | `limit()` on all four routes |
+| Password + signed token | Reading the leads table back out | `api/admin.js` — see § The admin screen |
 
 Deliberate choices, so they do not get "fixed":
 
@@ -177,6 +180,13 @@ Deliberate choices, so they do not get "fixed":
   unrelated prospects. Disposable inboxes are rejected outright instead.
 - **Quotas are counted after validation** on `/api/report`, so a malformed flood
   cannot spend a real prospect's allowance.
+- **The captcha fails open.** With no secret to sign with it logs once and lets
+  the post through, because a lead lost to our own misconfiguration costs more
+  than the spam it would have stopped. `CAPTCHA_DISABLED=1` is the deliberate
+  version of the same thing.
+- **A captcha token is good for several posts, not one.** A session posts the
+  lead twice and the report once, so hard single-use would break the normal
+  flow; `MAX_CAPTCHA_USES` bounds the replay window instead.
 
 Every ceiling is an env var, so tuning does not need a deploy:
 
@@ -190,12 +200,59 @@ Every ceiling is an env var, so tuning does not need a deploy:
 | `MAX_ENRICH_PER_IP_HOUR` | 12 | `enrich:ip:<ip>` |
 | `MAX_ENRICH_PER_SITE_DAY` | 12 | `enrich:site:<target host>` — we are the one fetching them |
 | `MAX_ENRICH_PER_DAY` | 500 | `enrich:global:day` |
+| `MAX_ADMIN_LOGINS_PER_IP_HOUR` | 10 | `admin:ip:<ip>` — the only thing between the password and a guessing script |
+| `MAX_CHALLENGES_PER_IP_HOUR` | 60 | `chal:ip:<ip>` — handing out challenges is free, so this is generous |
+| `MAX_CAPTCHA_USES` | 8 | `cap:<token sig>` — replay ceiling for one solved token |
 | `ALLOWED_ORIGINS` | — | extra hostnames, comma-separated |
+
+The captcha has three of its own, none of which need setting:
+
+| Var | Default | Effect |
+|---|---|---|
+| `CAPTCHA_SECRET` | derived | HMAC key. Unset, it is hashed from `SUPABASE_SERVICE_KEY`, `LEAD_WEBHOOK_TOKEN` or `ANTHROPIC_API_KEY` — whichever exists — so every lambda instance derives the same key with no configuration. Set it explicitly if you would rather not couple the two. |
+| `CAPTCHA_BITS` | 16 | Leading zero bits of work. Each extra bit doubles the cost to a bot *and* to the prospect; 18 is already ~700ms. Raise it only if you are actually being hit. |
+| `CAPTCHA_DISABLED` | — | `1` turns the check off entirely. |
 
 At ~$0.09 a report, `MAX_REPORTS_PER_DAY = 300` is a worst case of about $27/day.
 Lower it if that is not an acceptable ceiling.
 
-### The counters need a shared store, and there is currently none
+---
+
+## The admin screen
+
+`#admin` on the live site. Not linked from anywhere and not a step in the flow —
+`App.jsx` swaps the whole application out when the hash matches. That obscurity
+is **not** the control; the password on `/api/admin` is. It just keeps an
+internal screen off the marketing asset a prospect is looking at.
+
+Set `ADMIN_PASSWORD` in Vercel → Settings → Environment Variables. **With it
+unset the endpoint answers 503 to everything, including login** — an admin area
+that is reachable but unconfigured looks like it is protecting something when it
+is not, so it refuses to run at all instead.
+
+It is the one endpoint in the project that *reads*, which makes a mistake here a
+disclosure rather than a lost lead. Four things follow, and none are decorative:
+
+- **The service key never leaves the server.** The browser talks to
+  `/api/admin`; that function talks to Supabase. There is no anon-key path, and
+  RLS stays on with no policies, so an anon key would read nothing anyway.
+- **Login mints an HMAC token; the password is sent once.** Signed with
+  `ADMIN_PASSWORD` itself, so changing the password invalidates every token
+  already issued. Eight-hour expiry, held in `sessionStorage`, so it dies with
+  the tab.
+- **Login is rate limited per IP** (`MAX_ADMIN_LOGINS_PER_IP_HOUR`, default 10).
+  A password is only as good as the number of guesses allowed against it.
+- **The list never selects `report_pdf`.** One row at a time, through the `pdf`
+  action. See the base64 gotcha below for why.
+
+The PDF opens in an `<iframe>` from a `blob:` URL — the browser's own viewer, no
+third-party script, and the bytes never leave the tab.
+
+### The counters need a shared store — and now there is one
+
+**Supabase is configured on this project, so `limit()` uses
+`public.gap_rate_limits` and every ceiling in the table above is real.** The
+paragraph below is kept for the case where it is not.
 
 `limit()` tries three stores and uses the first configured:
 
@@ -205,19 +262,17 @@ Lower it if that is not an acceptable ceiling.
    window, and keys expire themselves so there is nothing to clean up. Cheapest
    thing to turn on — prefer it unless Supabase is already in play.
 2. **Supabase** — `gap_rate_limits` + `gap_rate_hit()`, from `schema.sql`.
-3. **In-memory** — the fallback, and **what is running today**: no store of any
-   kind is configured on this project.
+   **This is what runs today.**
+3. **In-memory** — the fallback when neither is configured, which is now only
+   `vercel dev` without a `.env`.
 
-With the fallback the limits are real friction but **per instance**, so read
-every ceiling as "roughly N× this number", and in particular the global daily
-buckets do **not** bound the Anthropic bill. The only ceiling that holds with no
-shared store is a **spend limit on the API key in the Anthropic console** —
-that is the thing to set, not a bigger number here. Cold starts log
-`[guard] no shared rate-limit store configured` once so this is visible.
-
-Same applies to the consent columns: they are written on every post, but with no
-Supabase configured nothing reads them yet. `schema.sql` is ready for whenever
-a store is added.
+On the fallback the limits are real friction but **per instance**, so read every
+ceiling as "roughly N× this number", and in particular the global daily buckets
+do **not** bound the Anthropic bill. Cold starts log `[guard] no shared
+rate-limit store configured` once, so seeing that line in production means
+`SUPABASE_URL` has gone missing. A **spend limit on the API key in the Anthropic
+console** is worth having regardless — it is the only ceiling that does not
+depend on this project being correct.
 
 ---
 
@@ -248,8 +303,13 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Model, effort, token cap | `api/report.js` |
 | Website scraping, SSRF guard, extraction schema | `api/enrich.js` |
 | Where leads go | `api/lead.js` |
+| Where the finished memo goes | `api/_sink.js` — a PATCH onto the existing lead row, called from `api/report.js` after `res.end()` |
+| The report PDF layout | `api/_pdf.js` — hand-placed with pdf-lib, no browser involved |
+| The internal records screen | `src/screens/Admin.jsx` (at `#admin`) + `api/admin.js` |
 | Leads into a Google Sheet (no database) | `google-sheet/Code.gs` + its README — Apps Script behind `LEAD_WEBHOOK_URL` |
 | Rate limits, quotas, origin check, honeypot, disposable-mail list | `api/_guard.js` |
+| The invisible captcha — issue and verify | `api/_captcha.js` + the `api/challenge.js` route |
+| The browser half of it (sha256, the search, the cached token) | `src/lib/captcha.js`, warmed from `App.jsx`, attached in `src/lib/api.js` |
 | Consent wording + version, legal link URLs | `src/data/legal.js` |
 | Details form + website lookup | `src/screens/Intro.jsx` |
 | The brief side panel | `src/components/CompanyBrief.jsx` |
@@ -280,6 +340,7 @@ imports it.
   q: "How often does management formally review quality performance?",
   help: "Auditors check the inputs list, not just that a meeting happened.",
   when: (p) => true,          // profile predicate — controls whether it is asked
+  layout: "compact",          // optional — chip row instead of stacked cards
   options: [
     { id: "none", label: "We do not hold one", score: 0,
       pain: "ISO 13485 §5.6 is not met and there is no record of oversight." },
@@ -288,6 +349,24 @@ imports it.
 }
 ```
 
+**Five options is the ceiling, on assessment and profile questions alike.** A
+longer list gets skimmed instead of read and costs completions. Need a new rung?
+Merge two neighbours that already share a score, as v3.1.11 did.
+
+**Ask what they do, never what they fail to do.** A stem that reads as an
+accusation makes the prospect round their answer upward, and the score — the
+deterministic core the whole report rests on — quietly becomes flattery. The
+consequence goes in `help` and `pain`, and it leads on regulatory exposure (the
+finding, the blocked submission, the missed reportability clock) with cost
+second. That is also the honest split: we are telling them whether they are
+audit-ready, not selling them back their own admin hours.
+
+**`layout: "compact"`** renders options as a wrapping chip row rather than
+stacked cards, and is what lets 15 questions feel shorter than the 12 they
+replaced. Only use it where every label is under ~55 characters — it falls back
+to the stacked layout below 561px, because two chips per row on a phone wrap
+mid-phrase.
+
 Then add a matching `REMEDIATION[id]` string — a concrete, zero-budget action one
 person could finish in a week. It is shown verbatim as a quick win, so write it
 as advice, not as a restatement of the gap.
@@ -295,12 +374,15 @@ as advice, not as a restatement of the gap.
 Question ids are part of share-link URLs. **Renaming an id breaks every link
 already in the wild.** Add new ids; do not rename existing ones.
 
-`MAX_QUESTIONS` (12) caps the assessment. An on-market, multi-product
-hardware+software company unlocks 14, so the two lowest-weighted drop out — which
-means **adding a question can silently evict another one** for some profiles.
-After adding, check the per-profile counts (the permutation sweep in
-`## Verifying a change` prints them) and raise `weight` on anything that must
-always be asked.
+`MAX_QUESTIONS` (15) caps the assessment. 18 questions are defined and an
+on-market, multi-product hardware+software company running several tools unlocks
+all of them, so three of the lowest-weighted drop out — which means **adding a
+question can silently evict another one** for some profiles. The weights at the
+bottom of the range are set deliberately so the drops land on `supplier` (0.88),
+`testing` (0.94) and `pms` (0.98), in that order; every other question is ≥ 1.0
+and is never evicted. After adding, run the permutation sweep in
+`## Verifying a change` — it prints both the per-profile counts and the eviction
+tally — and raise `weight` on anything that must always be asked.
 
 Multi-select profile questions carry `multi: true` and store an **array**.
 `asArray()` in `profile.js` normalises; `cleanProfile()` in `api/report.js`
@@ -400,6 +482,39 @@ explicitly instead of letting it inherit a washed-out grey.
 - **`og:image` must be an absolute URL on the production domain.** Relative paths
   and preview-deployment URLs do not render a card. LinkedIn caches hard — after
   changing the image, run the LinkedIn Post Inspector to force a re-crawl.
+- **The memo is stored from the stream, not posted back by the browser.**
+  `api/report.js` accumulates the deltas it is already writing to the response
+  and hands them to `deliverReport()` in `api/_sink.js`. Do not "fix" this by
+  having the results screen POST the report text to `/api/lead`: the point is
+  that what is stored is what the model wrote.
+- **Work after `res.end()` never runs under `vercel dev`.** The storage call
+  used to sit after the response closed, on the reasoning that the invocation
+  stays alive until the handler returns and so the prospect waits for none of
+  it. It silently stored nothing: `vercel dev` tears the function's child
+  process down the moment the response ends — it shows up as
+  `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)` in the dev server
+  log, and the row simply never gains a memo. It is now awaited **before**
+  `res.end()`, which costs ~1.5s of extra open connection the prospect cannot
+  see (every token is already rendered) and works on both runtimes. Do not move
+  it back; "it probably works in production" is not something to discover in
+  production. The PDF render (~1s) plus the capped PATCH (10s) keep the worst
+  case inside `maxDuration`, and `deliverReport` never throws.
+- **The PDF is drawn, not printed, and standard PDF fonts carry WinAnsi only.**
+  `api/_pdf.js` places every line itself because pdf-lib has no CSS — and because
+  a renderer that needs a browser is a renderer that fails on a cold lambda (same
+  reasoning as the `@vercel/og` gotcha below). The consequence to remember is
+  `winAnsi()`: the model emits 🔴🟡🟢 in the status column and an unmapped glyph
+  makes pdf-lib **throw mid-document**, losing the whole file. Everything drawn
+  goes through that function, which substitutes what it can and drops the rest;
+  the status emoji are intercepted earlier and drawn as coloured circles. Add a
+  new glyph to the memo and check it survives the trip.
+- **`report_pdf` is base64 in a `text` column, deliberately.** PostgREST speaks
+  JSON, so a `bytea` round-trips as a hex string that is longer than base64 and
+  needs decoding at both ends — and the admin screen wants base64 anyway, since
+  that is what becomes a Blob in the browser. It is TOASTed out of line, so it
+  costs nothing on a query that does not select it. `api/admin.js` therefore
+  never selects it in the list (see `LIST_COLUMNS`); a 100-row page carrying the
+  files would be tens of megabytes.
 - **Adding a lead destination must never block the user's report.** All
   destinations in `api/lead.js` run through `Promise.allSettled`, and a total
   failure still returns 200 and logs the lead. Keep that property.
@@ -418,6 +533,16 @@ explicitly instead of letting it inherit a washed-out grey.
   own in-memory `Map`, which Vercel's own scaling defeats. They now share
   `api/_guard.js` → `limit()`, backed by `public.gap_rate_limits`. The memory
   path survives only as the no-Supabase fallback for `vercel dev`.
+- **The captcha's signing key must be the same on every instance.** A random
+  per-process secret would look fine locally and reject roughly every request in
+  production, because the lambda that issued the token is rarely the one that
+  verifies it. `signingKey()` therefore derives from an env var — never from
+  `randomBytes` at module load. Same trap as the rate limiter, one layer up.
+- **Never add a new client → API call without routing it through
+  `postGuarded()`** in `src/lib/api.js`. A bare `fetch` to a captcha-gated route
+  gets a 403 that looks like a server fault. `adminCall()` is the one deliberate
+  exception: `/api/admin` has a password, and locking an admin out behind a
+  proof-of-work helps nobody.
 - **`/api/report` now takes `email`, and it must stay out of the prompt.** It is
   read for exactly one purpose — the per-organisation quota key — and
   `cleanLead()` deliberately does not pick it up. Rule 3 still holds.
@@ -553,10 +678,24 @@ Note the entry-bundle hash only covers client code. A change confined to
 `api/*.js` produces an identical hash, so there the `vercel --prod` exit code is
 the real signal.
 
-`ANTHROPIC_API_KEY` must be set in Vercel → Settings → Environment Variables
-(`.env` is local only and is never uploaded). Lead destinations are optional env
-vars; with none set, leads only appear in the function log as
+### Environment variables
+
+`.env` is local only and is never uploaded, so everything here has to be set in
+Vercel → Settings → Environment Variables as well.
+
+| Var | Without it |
+|---|---|
+| `ANTHROPIC_API_KEY` | `/api/report` 500s. No written memo, no PDF; the score still renders (rule 2). |
+| `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` | No leads stored, no memo, no PDF, and the admin screen has nothing to show. Rate limits fall back to per-instance. |
+| `ADMIN_PASSWORD` | `#admin` renders but `/api/admin` refuses everything with 503. |
+| `LEAD_WEBHOOK_URL` (+ `_TOKEN`) | Optional. The Google Sheet mirror stops; Supabase is unaffected. |
+| `HUBSPOT_TOKEN` | Optional. No CRM contact is created. |
+
+With no destination at all, leads appear only in the function log as
 `[lead] NOT DELIVERED TO ANY DESTINATION`.
+
+**Re-run `supabase/schema.sql` before deploying a release that adds a column.**
+It is safe to re-run; the migration block is guarded.
 
 Cost is roughly **$0.09 per report** on `claude-opus-5` at `effort: "medium"`.
 To reduce it, drop effort to `"low"` or switch the model to `claude-sonnet-5` in

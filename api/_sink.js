@@ -23,8 +23,8 @@ import { pdfFilename, renderReportPdf } from "./_pdf.js";
 
 // The report call has already spent ~37s of its 60s budget by the time we get
 // here, and this now runs inside the response window, so it has to be small
-// enough that it can never be the thing that hits maxDuration. 37 + ~1s of PDF
-// + 10s worst case still leaves headroom.
+// enough that it can never be the thing that hits maxDuration. 37s of memo,
+// ~60ms of PDF and 10s worst case here still leaves headroom.
 const DELIVER_TIMEOUT_MS = 10000;
 
 // Headroom rather than a real limit — the memo is ~10KB. It exists so a runaway

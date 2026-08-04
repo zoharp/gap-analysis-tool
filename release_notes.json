@@ -1,5 +1,15 @@
 [
   {
+    "version": "3.1.17",
+    "date": "2026-08-04",
+    "changes": [
+      "✨ **The PDF now carries the whole results screen, not just the memo** - score ring, band scale, the four tiles, quick wins, every domain bar with its severity and answer, the cost model with its working, and the peer benchmark track. All of it drawn as vectors from the same scored object the page renders from, so the file is ~50KB, prints at any size, and every word in it stays selectable.",
+      "✨ **All domains in the PDF, not the six the screen collapses to** - a printed report that silently drops half its findings is worse than a long one.",
+      "🐛 **The share link ran off the right margin** - it is a single ~250-character token, and word wrap only broke at spaces. Wrapping now breaks inside an over-long token, and the link itself became a proper clickable annotation with a short label instead of five printed lines of base64.",
+      "🔄 **Severity colours restated for paper** - the screen's tones are tuned for a dark background and print as highlighter. The thresholds still come from `src/lib/tokens.js`, so only the ink is duplicated, not the logic."
+    ]
+  },
+  {
     "version": "3.1.16",
     "date": "2026-08-04",
     "changes": [

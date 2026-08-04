@@ -8,15 +8,34 @@
 // one runs inside the same invocation that just spent 37s on the memo.
 //
 // The cost of that choice is that there is no CSS: everything below is measured
-// and placed by hand. Keep it that way. It is ~1s per report and it cannot fail
-// for environmental reasons.
+// and placed by hand — including everything the results screen draws, which is
+// redrawn here as vectors rather than captured as an image, so the file stays
+// ~50KB, prints at any size, and its text remains selectable and searchable.
+// Keep it that way. Measured at ~60ms a report, and it cannot fail for
+// environmental reasons.
 //
 // Fonts are the three standard ones, which carry WinAnsi and nothing else — so
 // every string goes through winAnsi() before it is drawn. An unmapped character
 // makes pdf-lib throw mid-document, which would lose the whole file.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import {
+  LineCapStyle,
+  PDFDocument,
+  PDFName,
+  PDFString,
+  StandardFonts,
+  appendBezierCurve,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setLineCap,
+  setLineWidth,
+  setStrokingColor,
+  stroke,
+} from "pdf-lib";
+import { riskTone } from "../src/lib/tokens.js";
 
 const PAGE = { w: 595.28, h: 841.89 }; // A4 portrait, points
 const M = { top: 54, bottom: 58, left: 54, right: 54 };
@@ -33,13 +52,44 @@ const RULE = rgb(0xde / 255, 0xd5 / 255, 0xea / 255);
 const TINT = rgb(0xf4 / 255, 0xee / 255, 0xfb / 255);
 const TINT_2 = rgb(0xf9 / 255, 0xf6 / 255, 0xfc / 255);
 
+// The four severity tones, in print-safe form.
+//
+// src/lib/tokens.js is the screen's source of truth and reads the live CSS
+// variables, but those are tuned for a dark background — `--red` #fb7d8e on
+// white is a highlighter, not a finding. So the *thresholds* are imported from
+// there (riskTone) and only the ink is restated here, which keeps the one thing
+// that could actually drift — where amber becomes red — in a single place.
+const TONE = {
+  red: rgb(0.78, 0.16, 0.23),
+  amber: rgb(0.85, 0.62, 0.05),
+  blue: rgb(0.36, 0.22, 0.62),
+  green: rgb(0.05, 0.47, 0.35),
+};
+const TONE_WASH = {
+  red: rgb(0.98, 0.93, 0.94),
+  amber: rgb(0.99, 0.96, 0.9),
+  blue: rgb(0.95, 0.93, 0.99),
+  green: rgb(0.91, 0.97, 0.95),
+};
+
+const toneOf = (pct) => riskTone(pct);
+const colorOf = (pct) => TONE[toneOf(pct)];
+
+/** Same wording as `severity()` on the results screen. */
+function severityLabel(pct) {
+  if (pct < 40) return "Critical";
+  if (pct < 60) return "High";
+  if (pct < 80) return "Medium";
+  return "Low";
+}
+
 // The memo's status column. Drawn as filled circles, because the model emits
 // emoji and no standard PDF font has them.
 const DOT = {
-  "\u{1F534}": rgb(0.78, 0.16, 0.23), // red
-  "\u{1F7E1}": rgb(0.85, 0.62, 0.05), // amber
-  "\u{1F7E2}": rgb(0.05, 0.47, 0.35), // green
-  "\u{1F535}": rgb(0.2, 0.35, 0.7), // blue, in case the wording ever changes
+  "\u{1F534}": TONE.red,
+  "\u{1F7E1}": TONE.amber,
+  "\u{1F7E2}": TONE.green,
+  "\u{1F535}": TONE.blue, // in case the wording ever changes
 };
 
 // ── Text sanitising ─────────────────────────────────────────────────────────
@@ -222,6 +272,34 @@ class Doc {
         const w = font.widthOfTextAtSize(part, size);
         const blank = /^\s+$/.test(part);
 
+        // A single token wider than the whole line has no whitespace to break
+        // at, so word wrapping cannot help it and it runs off the page. That is
+        // not hypothetical: the share link is one 200-character token and it
+        // overflowed the right margin of every report. Break it by character.
+        if (!blank && w > maxWidth) {
+          let chunk = "";
+          for (const ch of part) {
+            const next = chunk + ch;
+            if (width + font.widthOfTextAtSize(next, size) > maxWidth && (chunk || line.length)) {
+              if (chunk) {
+                line.push({ text: chunk, bold: run.bold, italic: run.italic, w: font.widthOfTextAtSize(chunk, size) });
+              }
+              lines.push(line);
+              line = [];
+              width = 0;
+              chunk = ch;
+            } else {
+              chunk = next;
+            }
+          }
+          if (chunk) {
+            const cw = font.widthOfTextAtSize(chunk, size);
+            line.push({ text: chunk, bold: run.bold, italic: run.italic, w: cw });
+            width += cw;
+          }
+          continue;
+        }
+
         if (width + w > maxWidth && line.length && !blank) {
           lines.push(line);
           line = [];
@@ -262,7 +340,10 @@ class Doc {
 }
 
 function heading(doc, block) {
-  const size = block.level === 2 ? 13 : 11;
+  // 12 for a section, matching sectionTitle() — the memo's headings and the
+  // document's own sections are the same level of thing, and having the memo's
+  // set larger made it read as a document inside the document.
+  const size = block.level === 2 ? 12 : 10.5;
   const runs = block.runs.map((r) => ({ ...r, bold: true }));
 
   // A heading at the foot of a page with its first line of body text on the
@@ -406,6 +487,341 @@ function table(doc, block) {
   doc.y -= 10;
 }
 
+// ── Graphics ────────────────────────────────────────────────────────────────
+//
+// Everything the results screen draws in SVG and CSS, redrawn as vectors. Not
+// screenshots: the PDF stays a few tens of KB, prints at any size, and the text
+// inside it stays selectable and searchable.
+//
+// These use raw content-stream operators rather than the drawRectangle-style
+// helpers wherever a stroked arc is involved, because pdf-lib has no arc
+// primitive and its SVG path support would mean flipping into SVG coordinates
+// for one shape. Operators are in PDF user space (y up), same as everything
+// else here.
+
+/**
+ * A stroked arc, built from cubic Béziers — the standard circular
+ * approximation, one segment per 90 degrees or less, which is accurate to
+ * within a fraction of a point at these radii.
+ */
+function arc(page, cx, cy, radius, from, to, color, width) {
+  const segments = Math.max(1, Math.ceil(Math.abs(to - from) / (Math.PI / 2)));
+  const step = (to - from) / segments;
+  const k = (4 / 3) * Math.tan(step / 4);
+  const ops = [
+    pushGraphicsState(),
+    setStrokingColor(color),
+    setLineWidth(width),
+    setLineCap(LineCapStyle.Round),
+    moveTo(cx + radius * Math.cos(from), cy + radius * Math.sin(from)),
+  ];
+
+  for (let i = 0; i < segments; i++) {
+    const a = from + step * i;
+    const b = a + step;
+    const [ca, sa, cb, sb] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
+    ops.push(
+      appendBezierCurve(
+        cx + radius * (ca - k * sa), cy + radius * (sa + k * ca),
+        cx + radius * (cb + k * sb), cy + radius * (sb - k * cb),
+        cx + radius * cb, cy + radius * sb,
+      ),
+    );
+  }
+
+  ops.push(stroke(), popGraphicsState());
+  page.pushOperators(...ops);
+}
+
+/** The score ring, matching ScoreRing.jsx: track, progress arc, number, caption. */
+function scoreRing(doc, cx, cy, radius, score, tone) {
+  const width = 11;
+  const color = TONE[tone] ?? TONE.blue;
+  arc(doc.page, cx, cy, radius, 0, Math.PI * 2, RULE, width);
+  if (score > 0) {
+    // Clockwise from twelve o'clock, like the SVG version.
+    const start = Math.PI / 2;
+    arc(doc.page, cx, cy, radius, start, start - (Math.PI * 2 * score) / 100, color, width);
+  }
+
+  const big = String(score);
+  doc.page.drawText(big, {
+    x: cx - doc.fonts.bold.widthOfTextAtSize(big, 30) / 2,
+    y: cy - 4,
+    size: 30,
+    font: doc.fonts.bold,
+    color: INK,
+  });
+  const cap = "out of 100";
+  doc.page.drawText(cap, {
+    x: cx - doc.fonts.regular.widthOfTextAtSize(cap, 8) / 2,
+    y: cy - 19,
+    size: 8,
+    font: doc.fonts.regular,
+    color: MUTED,
+  });
+}
+
+/** A tinted capsule: severity labels, band names, regulation chips. */
+function pill(doc, x, y, text, tone, { size = 8, bold = true } = {}) {
+  const font = bold ? doc.fonts.bold : doc.fonts.regular;
+  const label = winAnsi(text);
+  const w = font.widthOfTextAtSize(label, size) + 12;
+  const h = size + 7;
+  doc.page.drawRectangle({
+    x, y, width: w, height: h,
+    color: TONE_WASH[tone] ?? TINT,
+    borderColor: TONE[tone] ?? RULE,
+    borderWidth: 0.6,
+  });
+  doc.page.drawText(label, { x: x + 6, y: y + 5, size, font, color: TONE[tone] ?? INK_2 });
+  return w;
+}
+
+/** The headline block: ring, band, verdict, applicable regulations. */
+function scorePanel(doc, r) {
+  const h = 118;
+  doc.need(h);
+  doc.y -= h;
+  const top = doc.y + h;
+
+  doc.page.drawRectangle({
+    x: M.left, y: doc.y, width: CONTENT_W, height: h,
+    color: TINT_2, borderColor: RULE, borderWidth: 0.75,
+  });
+
+  scoreRing(doc, M.left + 62, doc.y + h / 2, 38, r.overall, r.band.tone);
+
+  const textX = M.left + 128;
+  const textW = CONTENT_W - (textX - M.left) - 16;
+  let ty = top - 22;
+
+  pill(doc, textX, ty - 4, r.band.label, r.band.tone, { size: 9 });
+  ty -= 22;
+
+  for (const line of doc.wrap(inlineRuns(r.band.verdict), 9, textW)) {
+    doc.drawLine(line, textX, ty, 9, INK_2);
+    ty -= 12;
+  }
+
+  ty -= 4;
+  let chipX = textX;
+  for (const reg of r.regulations ?? []) {
+    const label = winAnsi(reg.label ?? "");
+    if (!label) continue;
+    const w = doc.fonts.regular.widthOfTextAtSize(label, 7.5) + 10;
+    if (chipX + w > M.left + CONTENT_W - 10) break;
+    doc.page.drawRectangle({
+      x: chipX, y: ty - 3, width: w, height: 13,
+      color: TINT, borderColor: RULE, borderWidth: 0.5,
+    });
+    doc.page.drawText(label, { x: chipX + 5, y: ty + 1, size: 7.5, font: doc.fonts.regular, color: INK_2 });
+    chipX += w + 5;
+  }
+
+  doc.y -= 12;
+}
+
+/** The four-segment band scale, with the one you landed in filled. */
+function bandScale(doc, bands, activeId) {
+  const h = 30;
+  const gap = 6;
+  const w = (CONTENT_W - gap * (bands.length - 1)) / bands.length;
+  doc.need(h + 8);
+  doc.y -= h;
+
+  bands.forEach((b, i) => {
+    const x = M.left + i * (w + gap);
+    const on = b.id === activeId;
+    doc.page.drawRectangle({
+      x, y: doc.y, width: w, height: h,
+      color: on ? TONE_WASH[b.tone] : rgb(1, 1, 1),
+      borderColor: on ? TONE[b.tone] : RULE,
+      borderWidth: on ? 1.1 : 0.6,
+    });
+    const name = winAnsi(b.label);
+    const range = `${b.min}-${b.max}`;
+    doc.page.drawText(name, {
+      x: x + 7, y: doc.y + h - 13, size: 7.5,
+      font: on ? doc.fonts.bold : doc.fonts.regular,
+      color: on ? TONE[b.tone] : MUTED,
+    });
+    doc.page.drawText(range, {
+      x: x + 7, y: doc.y + 6, size: 7.5, font: doc.fonts.regular,
+      color: on ? TONE[b.tone] : MUTED,
+    });
+  });
+
+  doc.y -= 14;
+}
+
+/** The four summary tiles from the results screen. */
+function tiles(doc, cells) {
+  const h = 54;
+  const gap = 8;
+  const w = (CONTENT_W - gap * (cells.length - 1)) / cells.length;
+  doc.need(h + 10);
+  doc.y -= h;
+
+  cells.forEach((c, i) => {
+    const x = M.left + i * (w + gap);
+    doc.page.drawRectangle({
+      x, y: doc.y, width: w, height: h,
+      color: rgb(1, 1, 1), borderColor: RULE, borderWidth: 0.75,
+    });
+    doc.page.drawText(winAnsi(c.label.toUpperCase()), {
+      x: x + 7, y: doc.y + h - 13, size: 6.5, font: doc.fonts.bold, color: MUTED,
+    });
+
+    // The value shrinks rather than overflowing: "Supplier Management" is a
+    // legitimate value for the weakest-area tile and it is not a short word.
+    let size = c.small ? 10 : 16;
+    while (size > 6.5 && doc.fonts.bold.widthOfTextAtSize(winAnsi(c.value), size) > w - 14) size -= 0.5;
+    doc.page.drawText(winAnsi(c.value), {
+      x: x + 7, y: doc.y + h - 32, size, font: doc.fonts.bold, color: c.color ?? INK,
+    });
+
+    const note = doc.wrap(inlineRuns(c.note ?? ""), 6.5, w - 14).slice(0, 2);
+    note.forEach((line, n) => doc.drawLine(line, x + 7, doc.y + 12 - n * 8, 6.5, MUTED));
+  });
+
+  doc.y -= 14;
+}
+
+/** One domain: name, severity, percentage, bar, the answer given, the exposure. */
+function domainRow(doc, d) {
+  const tone = toneOf(d.pct);
+  const color = TONE[tone];
+  const answer = doc.wrap(inlineRuns(`You said: **${d.answer}**`), 8, CONTENT_W - 8);
+  const pain = doc.wrap(inlineRuns(d.pain ?? ""), 8, CONTENT_W - 8);
+  const height = 15 + 7 + 4 + (answer.length + pain.length) * 10 + 11;
+
+  doc.need(height + 4);
+  doc.y -= height;
+  const top = doc.y + height;
+
+  doc.page.drawText(winAnsi(d.domain), {
+    x: M.left, y: top - 10, size: 9.5, font: doc.fonts.bold, color: INK,
+  });
+  const pctLabel = `${d.pct}%`;
+  doc.page.drawText(pctLabel, {
+    x: M.left + CONTENT_W - doc.fonts.bold.widthOfTextAtSize(pctLabel, 9.5),
+    y: top - 10, size: 9.5, font: doc.fonts.bold, color,
+  });
+  const sevW = doc.fonts.bold.widthOfTextAtSize(severityLabel(d.pct), 7) + 12;
+  pill(doc, M.left + CONTENT_W - doc.fonts.bold.widthOfTextAtSize(pctLabel, 9.5) - sevW - 8,
+    top - 12, severityLabel(d.pct), tone, { size: 7 });
+
+  // The bar. A 0% domain still shows a sliver, exactly as the screen does —
+  // an empty track reads as "not assessed" rather than "assessed as absent".
+  const barY = top - 22;
+  doc.page.drawRectangle({ x: M.left, y: barY, width: CONTENT_W, height: 5, color: TINT });
+  doc.page.drawRectangle({
+    x: M.left, y: barY, width: Math.max((CONTENT_W * d.pct) / 100, 3), height: 5, color,
+  });
+
+  let ty = barY - 11;
+  for (const line of answer) {
+    doc.drawLine(line, M.left, ty, 8, INK_2);
+    ty -= 10;
+  }
+  for (const line of pain) {
+    doc.drawLine(line, M.left, ty, 8, MUTED);
+    ty -= 10;
+  }
+  if (d.clause) {
+    doc.page.drawText(winAnsi(`Clause exposure · ${d.clause}`), {
+      x: M.left, y: ty, size: 7, font: doc.fonts.regular, color: MUTED,
+    });
+  }
+  doc.y -= 6;
+}
+
+/** You against the segment median, as a track with two markers. */
+function benchmark(doc, r) {
+  const h = 42;
+  doc.need(h + 10);
+  doc.y -= h;
+  const trackY = doc.y + 18;
+
+  const delta = `${r.vsBenchmark >= 0 ? "+" : ""}${r.vsBenchmark} pts`;
+  doc.page.drawText("Against comparable companies", {
+    x: M.left, y: doc.y + h - 8, size: 9, font: doc.fonts.bold, color: INK,
+  });
+  doc.page.drawText(delta, {
+    x: M.left + CONTENT_W - doc.fonts.bold.widthOfTextAtSize(delta, 9),
+    y: doc.y + h - 8, size: 9, font: doc.fonts.bold,
+    color: r.vsBenchmark >= 0 ? TONE.green : TONE.amber,
+  });
+
+  doc.page.drawRectangle({ x: M.left, y: trackY, width: CONTENT_W, height: 5, color: TINT });
+
+  const at = (pct) => M.left + (CONTENT_W * Math.min(100, Math.max(0, pct))) / 100;
+  // Peer marker: a thin neutral tick. You: a filled brand dot, drawn second so
+  // it wins when the two land on the same point.
+  doc.page.drawRectangle({ x: at(r.benchmark) - 1, y: trackY - 3, width: 2, height: 11, color: MUTED });
+  doc.page.drawCircle({ x: at(r.overall), y: trackY + 2.5, size: 5, color: BRAND });
+
+  doc.page.drawText(winAnsi(`You · ${r.overall}`), {
+    x: M.left, y: trackY - 15, size: 7.5, font: doc.fonts.bold, color: INK_2,
+  });
+  const peer = winAnsi(`Typical · ${r.benchmark}`);
+  doc.page.drawText(peer, {
+    x: M.left + CONTENT_W - doc.fonts.regular.widthOfTextAtSize(peer, 7.5),
+    y: trackY - 15, size: 7.5, font: doc.fonts.regular, color: MUTED,
+  });
+
+  doc.y -= 10;
+}
+
+/**
+ * A clickable label rather than a printed URL.
+ *
+ * The share link is a ~250-character base64 payload. Printed, it wrapped across
+ * five lines of noise that nobody could ever retype, so it was taking up the
+ * end of the report to no purpose. As an annotation the address lives in the
+ * PDF's link table and the page shows a sentence.
+ */
+function linkLine(doc, pdf, label, url, size = 8) {
+  const text = winAnsi(label);
+  const width = doc.fonts.bold.widthOfTextAtSize(text, size);
+  doc.need(size + 6);
+  doc.y -= size + 4;
+
+  doc.page.drawText(text, { x: M.left, y: doc.y, size, font: doc.fonts.bold, color: BRAND });
+  doc.page.drawLine({
+    start: { x: M.left, y: doc.y - 1.5 },
+    end: { x: M.left + width, y: doc.y - 1.5 },
+    thickness: 0.5,
+    color: BRAND,
+  });
+
+  const annot = pdf.context.obj({
+    Type: "Annot",
+    Subtype: "Link",
+    Rect: [M.left, doc.y - 3, M.left + width, doc.y + size],
+    Border: [0, 0, 0],
+    A: { Type: "Action", S: "URI", URI: PDFString.of(url) },
+  });
+  const annots = doc.page.node.lookup(PDFName.of("Annots"));
+  if (annots) annots.push(pdf.context.register(annot));
+  else doc.page.node.set(PDFName.of("Annots"), pdf.context.obj([pdf.context.register(annot)]));
+}
+
+function sectionTitle(doc, text) {
+  doc.need(24 + 14);
+  doc.y -= 20;
+  doc.page.drawText(winAnsi(text), {
+    x: M.left, y: doc.y, size: 12, font: doc.fonts.bold, color: BRAND,
+  });
+  doc.y -= 5;
+  doc.page.drawLine({
+    start: { x: M.left, y: doc.y }, end: { x: PAGE.w - M.right, y: doc.y },
+    thickness: 0.75, color: RULE,
+  });
+  doc.y -= 8;
+}
+
 function factsTable(doc, facts) {
   const labelW = CONTENT_W * 0.36;
   const pad = 5;
@@ -465,16 +881,119 @@ export async function renderReportPdf(lead) {
   doc.y -= 16;
 
   const money = (n) => "$" + Number(n).toLocaleString("en-US");
+  const r = lead.results;
+
+  // Who and when. Short, because everything the reader wants is below it.
   const facts = [];
-  if (Number.isFinite(lead.score)) {
-    facts.push(["Readiness score", `${lead.score} / 100${lead.band ? ` (${lead.band})` : ""}`]);
-  }
-  if (Number.isFinite(lead.auditRisk)) facts.push(["Audit risk", `${lead.auditRisk} / 10`]);
-  if (Number.isFinite(lead.annualCost)) facts.push(["Modelled manual quality admin", `${money(lead.annualCost)} / year`]);
-  if (lead.weakest) facts.push(["Weakest areas", String(lead.weakest)]);
   if (lead.name || lead.email) facts.push(["Assessed by", [lead.name, lead.email].filter(Boolean).join(", ")]);
+  if (r?.summary) {
+    facts.push(["Product", [r.summary.product, r.summary.stage, r.summary.size].filter(Boolean).join(" · ")]);
+    if (r.summary.deadline) facts.push(["Next audit or submission", r.summary.deadline]);
+  }
   facts.push(["Completed", String(lead.completedAt || new Date().toISOString()).slice(0, 10)]);
   factsTable(doc, facts);
+
+  // ── The graphics ──────────────────────────────────────────────────────────
+  // Everything on the results screen, in the order the screen shows it, so the
+  // PDF and the page tell the same story in the same sequence. Guarded as a
+  // whole: with no `results` (an older row being re-rendered, say) the memo
+  // still produces a complete document on its own.
+  if (r) {
+    scorePanel(doc, r);
+    if (Array.isArray(lead.bands) && lead.bands.length) bandScale(doc, lead.bands, r.band.id);
+
+    tiles(doc, [
+      {
+        label: "Audit risk",
+        value: `${r.auditRisk}/10`,
+        note: r.summary?.deadline ?? "",
+        color: r.auditRisk >= 7 ? TONE.red : r.auditRisk >= 4 ? TONE.amber : TONE.green,
+      },
+      { label: "Manual effort", value: String(r.effort.hoursPerWeek), note: "hours per week on quality admin" },
+      { label: "Weakest area", value: r.weakest[0]?.domain ?? "-", small: true, note: `${r.weakest[0]?.pct ?? 0}% maturity` },
+      {
+        label: "Systems in use",
+        value: String(r.fragmentation?.count ?? 0),
+        note:
+          r.fragmentation?.verdict === "fragmented"
+            ? "evidence split across tools"
+            : r.fragmentation?.verdict === "single-system"
+              ? "one dedicated platform"
+              : "for the whole quality system",
+      },
+    ]);
+
+    if (r.weakest.some((d) => d.remediation)) {
+      sectionTitle(doc, "Quick wins you can start today");
+      r.weakest.forEach((d, i) => {
+        if (!d.remediation) return;
+        const body = doc.wrap(inlineRuns(d.remediation), 9, CONTENT_W - 26);
+        doc.need(14 + body.length * 11 + 8);
+        doc.y -= 12;
+        doc.page.drawCircle({ x: M.left + 7, y: doc.y + 3, size: 8, color: TINT });
+        doc.page.drawText(String(i + 1), {
+          x: M.left + 4.6, y: doc.y, size: 8, font: doc.fonts.bold, color: BRAND,
+        });
+        doc.page.drawText(winAnsi(d.domain), {
+          x: M.left + 26, y: doc.y, size: 9.5, font: doc.fonts.bold, color: INK,
+        });
+        doc.y -= 12;
+        for (const line of body) {
+          doc.drawLine(line, M.left + 26, doc.y, 9, INK_2);
+          doc.y -= 11;
+        }
+        doc.y -= 4;
+      });
+    }
+
+    sectionTitle(doc, "Highest risk areas");
+    // All of them, not the six the screen collapses to — a printed report that
+    // silently drops half its findings is worse than a long one.
+    for (const d of r.sortedDomains) domainRow(doc, d);
+
+    sectionTitle(doc, "Estimated cost of manual quality work");
+    doc.need(30);
+    doc.y -= 22;
+    doc.page.drawText(money(r.effort.annualCost), {
+      x: M.left, y: doc.y, size: 22, font: doc.fonts.bold, color: BRAND,
+    });
+    doc.page.drawText("per year in quality administration", {
+      x: M.left + doc.fonts.bold.widthOfTextAtSize(money(r.effort.annualCost), 22) + 8,
+      y: doc.y + 4, size: 9, font: doc.fonts.regular, color: MUTED,
+    });
+    doc.y -= 8;
+    doc.text(
+      inlineRuns(
+        `**${r.effort.hoursPerWeek} hrs/week** x 46 working weeks x $${r.effort.rate}/hr blended. ` +
+          "The hours come from your answers - only the gaps generate effort.",
+      ),
+      { size: 8, leading: 10, color: MUTED, gap: 6 },
+    );
+
+    if (r.effort.lines.length) {
+      doc.need(20);
+      doc.y -= 14;
+      let chipX = M.left;
+      for (const line of r.effort.lines.slice(0, 6)) {
+        const label = winAnsi(`${line.domain} · ${line.hours}h`);
+        const w = doc.fonts.regular.widthOfTextAtSize(label, 7.5) + 12;
+        if (chipX + w > M.left + CONTENT_W) break;
+        doc.page.drawRectangle({
+          x: chipX, y: doc.y - 4, width: w, height: 14, color: TINT, borderColor: RULE, borderWidth: 0.5,
+        });
+        doc.page.drawText(label, { x: chipX + 6, y: doc.y, size: 7.5, font: doc.fonts.regular, color: INK_2 });
+        chipX += w + 5;
+      }
+      doc.y -= 10;
+    }
+
+    benchmark(doc, r);
+    if (lead.benchmarkSource) {
+      doc.text(inlineRuns(lead.benchmarkSource), { size: 7, leading: 9, color: MUTED, gap: 6 });
+    }
+
+    sectionTitle(doc, "Auditor's memo");
+  }
 
   for (const block of parseMarkdown(lead.markdown)) {
     if (block.type === "heading") heading(doc, block);
@@ -494,7 +1013,8 @@ export async function renderReportPdf(lead) {
   });
   doc.y -= 4;
   if (lead.shareUrl) {
-    doc.text(inlineRuns("Full interactive result: " + lead.shareUrl), { size: 7.5, leading: 10, color: MUTED, gap: 2 });
+    linkLine(doc, pdf, "Open the full interactive result", lead.shareUrl, 8);
+    doc.y -= 4;
   }
   doc.text(
     inlineRuns(

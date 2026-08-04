@@ -13,6 +13,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { PROFILE_QUESTIONS } from "../src/data/profile.js";
 import { questionsFor } from "../src/data/questions.js";
 import { computeResults, encodeState } from "../src/lib/scoring.js";
+import { BANDS, BENCHMARK_SOURCE } from "../src/data/benchmarks.js";
 import { buildReportPrompt } from "../src/lib/prompt.js";
 import { deliverReport } from "./_sink.js";
 import { captchaOk } from "./_captcha.js";
@@ -193,6 +194,12 @@ export default async function handler(req, res) {
     weakest: results.weakest.map((d) => d.domain).join(", "),
     shareUrl: host ? `${proto}://${host}/#r=${encodeState(profile, answers)}` : "",
     completedAt: new Date().toISOString(),
+    // The whole scored result, so the PDF can redraw what the results screen
+    // draws — ring, band scale, tiles, domain bars, cost model, benchmark.
+    // Same object the page renders from, so the two cannot disagree.
+    results,
+    bands: BANDS,
+    benchmarkSource: `${BENCHMARK_SOURCE} for a ${String(results.summary.size ?? "").toLowerCase()} company at the "${String(results.summary.stage ?? "").toLowerCase()}" stage. Indicative, not a statistical benchmark.`,
   };
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");

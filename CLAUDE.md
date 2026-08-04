@@ -121,7 +121,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.16`
+- **App:** `3.1.17`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -497,8 +497,22 @@ explicitly instead of letting it inherit a washed-out grey.
   `res.end()`, which costs ~1.5s of extra open connection the prospect cannot
   see (every token is already rendered) and works on both runtimes. Do not move
   it back; "it probably works in production" is not something to discover in
-  production. The PDF render (~1s) plus the capped PATCH (10s) keep the worst
+  production. The PDF render (~60ms) plus the capped PATCH (10s) keep the worst
   case inside `maxDuration`, and `deliverReport` never throws.
+- **The PDF redraws the results screen; it does not screenshot it.** Score ring,
+  band scale, tiles, quick wins, domain bars, cost model and the peer benchmark
+  are all vectors in `api/_pdf.js`, fed from the same `computeResults` object the
+  page renders from — so the two cannot disagree. `riskTone()` is imported from
+  `src/lib/tokens.js` so the *thresholds* live in one place; only the ink is
+  restated, because the screen's `--red` on white is a highlighter rather than a
+  finding. A whole report is ~50KB and every word in it stays selectable.
+- **Word wrap has to break inside a token, not only at spaces.** The share link
+  is one ~250-character base64 string. With whitespace-only wrapping it ran
+  straight off the right margin of every report, which no test noticed because
+  text extraction does not care about the page edge. `Doc.wrap` now breaks an
+  over-long token by character, and the share link itself is a **link
+  annotation** with a short label rather than five printed lines of base64. The
+  regression test asserts that no text item ends past the margin.
 - **The PDF is drawn, not printed, and standard PDF fonts carry WinAnsi only.**
   `api/_pdf.js` places every line itself because pdf-lib has no CSS — and because
   a renderer that needs a browser is a renderer that fails on a cold lambda (same

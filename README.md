@@ -98,8 +98,8 @@ legacy/             v1 single-file app and its docs, for reference
 ## Deploying (Fly.io)
 
 ```bash
-npm run build         # must be clean
-fly deploy            # builds the Docker image remotely, replaces the one machine
+deploy.bat            # build -> commit -> push -> fly deploy -> verify the live domain
+fly deploy            # deploy only (remote Docker build, replaces the one machine)
 ```
 
 Secrets are set with `fly secrets set NAME=value`; `ANTHROPIC_API_KEY` is the
@@ -109,8 +109,8 @@ setup, data upload, backups and the cutover record are in [`FLY.md`](FLY.md).
 > Never prefix a secret with `VITE_`. Vite inlines `VITE_*` variables into the
 > public bundle — that is precisely the v1 bug this rewrite exists to fix.
 
-> `deploy.bat` and `vercel --prod` are retired: SQLite cannot run on Vercel, and
-> a Vercel deploy would store no leads. `deploy.bat` now refuses to run.
+> `vercel --prod` is retired: SQLite cannot run on Vercel, and a Vercel deploy
+> would store no leads.
 
 The canonical URLs in [`index.html`](index.html) (`og:url`, `og:image`,
 `canonical`) must be absolute URLs on the real domain for LinkedIn previews to

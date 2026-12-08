@@ -131,7 +131,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.20`
+- **App:** `3.1.21`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -578,13 +578,20 @@ explicitly instead of letting it inherit a washed-out grey.
 - **`/api/report` now takes `email`, and it must stay out of the prompt.** It is
   read for exactly one purpose — the per-organisation quota key — and
   `cleanLead()` deliberately does not pick it up. Rule 3 still holds.
-- **Reading Vercel CLI output from Python needs an explicit encoding** (retired
-  with `verify_deploy.py`, but true of any CLI that prints box-drawing). `vercel
-  inspect` prints box-drawing characters; `subprocess.run(..., text=True)`
+- **Reading CLI output from Python needs an explicit encoding.** The Vercel and
+  Fly CLIs print box-drawing characters; `subprocess.run(..., text=True)`
   decodes as cp1252 on Windows and dies with `UnicodeDecodeError` in a reader
   thread — the traceback appears but the call just returns empty, so it looks
   like the CLI told you nothing. Always pass `encoding="utf-8",
-  errors="replace"` (see `vercel()` in `verify_deploy.py`).
+  errors="replace"` (see `fly()` in `verify_deploy.py`).
+- **Python on this machine rejects every Let's Encrypt certificate.** It
+  verifies against the Windows store, which answers "certificate has expired"
+  for letsencrypt.org itself, while browsers, curl and openssl accept the same
+  chain — an outdated root in the local store, not a fault on the site. The
+  first run of the new verifier failed every HTTPS check this way and looked
+  exactly like an outage. `verify_deploy.py` therefore uses `certifi`'s CA
+  bundle when it is installed. A `status 0` from its `fetch()` is a local
+  network/TLS error; it now prints the reason.
 - **The print stylesheet only overrides some tokens.** Anything using a `*-dim`
   fill prints as a heavy ink block on white unless the `@media print` block says
   otherwise — that is why it flattens the `.tone-*` pills to `#fff` and keeps
@@ -675,28 +682,41 @@ volume `gap_data` mounted at `/data`, Let's Encrypt certificate managed by Fly).
 cutover record.
 
 ```bash
-npm run build && npm audit     # must be clean / 0
-fly deploy                     # remote Docker build, replaces the machine in place
+deploy.bat              # build -> audit -> commit -> push -> fly deploy -> verify live
+python verify_deploy.py # the verification step on its own, any time (read-only)
+fly deploy              # deploy only: no commit, no push, no verification
 ```
 
-Then verify — a green `fly deploy` proves the machine is healthy, not that the
-domain serves the new code:
+`deploy.bat` gates on a clean `npm run build` before it touches git, so a broken
+build never reaches GitHub. `npm audit` is a **warning**, not a gate — a new
+advisory in a dev-only tool must not block an urgent fix — but it should still
+be brought back to 0 afterwards. It prompts for a commit message only when there
+are uncommitted changes.
 
-```bash
-curl -s https://gap-analysis.orcanos.ai/ | grep -o 'assets/index-[^"]*\.js'   # must equal…
-ls dist/assets | grep 'index-.*js'                                             # …the local build
-curl -s -o /dev/null -w '%{http_code}' https://gap-analysis.orcanos.ai/api/report   # 405 = route mounted
-fly logs --no-tail | grep '\[db\]'                                              # sqlite ready at /data/…
-```
+A green `fly deploy` proves the machine is healthy, not that the domain serves
+the new code, so `verify_deploy.py` checks the **live domain** and exits
+non-zero (and `deploy.bat` says so) unless all of these hold:
 
-The bundle hash only covers client code; for an `api/*.js`-only change, the
-`fly deploy` health check plus the 405 are the signal.
+1. the domain serves the same entry bundle as the local `dist/` (polled up to
+   3 minutes while the machine restarts), and it carries `package.json`'s version;
+2. `/healthz` is ok and the `server` header is Fly's — so DNS still points at Fly;
+3. `/api/report`, `/api/lead`, `/api/enrich`, `/api/admin` answer a GET with
+   405 (mounted, no Anthropic call spent) and `/api/challenge` with 200;
+4. `/og.png` is a PNG and `http://` redirects to `https://`;
+5. **exactly one** machine, started (`fly machines list --json`);
+6. the server log's last `[db]` line is `sqlite ready at /data/…`. The
+   `/api/challenge` call in step 3 touches the rate limiter, which opens the
+   database, so the line is always fresh.
 
-**`deploy.bat` and `verify_deploy.py` are retired** (they deploy to and verify
-Vercel). `deploy.bat` exits immediately with a pointer to `fly deploy`. Do not
-run `vercel --prod`: SQLite cannot live on Vercel's read-only, per-instance
-filesystem, so a Vercel deploy goes green and stores no leads. The Vercel
-project is unused and can be deleted.
+The bundle hash only covers client code. For an `api/*.js`-only change it is
+trivially equal, and checks 2, 3, 5 and 6 are the real signal.
+
+If verification fails after a deploy, roll back with `fly releases` and
+`fly deploy --image registry.fly.io/orcanos-gap-scanner:<tag>` (see `FLY.md`).
+
+Do not run `vercel --prod`: SQLite cannot live on Vercel's read-only,
+per-instance filesystem, so a Vercel deploy goes green and stores no leads. The
+Vercel project is unused and can be deleted.
 
 ### Things that must stay true on Fly
 
@@ -758,9 +778,6 @@ To reduce it: drop `effort` to `"low"`, or switch `MODEL` to `claude-sonnet-5`.
 
 ## Open items
 
-- **Rewrite `deploy.bat` + `verify_deploy.py` for Fly** (build → commit →
-  `fly deploy` → the bundle-hash and 405 checks in § Deploying). Until then
-  `deploy.bat` refuses to run and you deploy with plain `fly deploy`.
 - **Decommission the old stack:** delete the Vercel project (and `vercel.json`),
   cancel Supabase once you no longer want it as a fallback.
 - **No automated backup off Fly.** Fly keeps 5 daily volume snapshots; a copy

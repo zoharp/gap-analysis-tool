@@ -22,15 +22,18 @@ a Fly volume. No Supabase, no Vercel.
 ## Everyday operations
 
 ```bash
-npm run build && fly deploy                    # ship a change (restarts the machine: a few seconds down)
+deploy.bat                                     # build, commit, push, fly deploy, verify live (Windows)
+fly deploy                                     # deploy only (restarts the machine: a few seconds down)
+python verify_deploy.py                        # check production any time (read-only)
 fly logs                                       # live server log
 fly status                                     # machine state and health
 fly secrets set NAME=value                     # change a secret (restarts, no redeploy)
 fly ssh console                                # shell on the machine
 ```
 
-After a deploy, check the domain really serves the new build — see
-§ Deploying in `CLAUDE.md` for the four-line check.
+`verify_deploy.py` is what proves a deploy landed: same bundle as the local
+build, Fly answering, routes mounted, one machine, database on the volume. The
+full list is in § Deploying in `CLAUDE.md`.
 
 ## Backups
 
@@ -83,8 +86,8 @@ file.
   `fly scale count 2`.
 - **The file must live under `/data`.** Anywhere else is the container's disk
   and is wiped on every deploy.
-- **Never deploy to Vercel.** `deploy.bat` refuses; `vercel --prod` would deploy
-  a build that stores no leads.
+- **Never deploy to Vercel.** `vercel --prod` would deploy a build that stores
+  no leads. `deploy.bat` only ever targets Fly.
 - **The client IP comes from `Fly-Client-IP`**, which the caller cannot forge;
   `X-Forwarded-For` is only the fallback (`clientIp()` in `api/_guard.js`).
 
@@ -116,5 +119,6 @@ fly certs add <domain>                         # then set the A / AAAA records i
    build, API routes mounted, `http` → `https`. A 14th lead had already arrived
    through Fly. Supabase still held exactly 13 — nothing was lost in the switch.
 
-Left to do: delete the Vercel project, cancel Supabase, rewrite `deploy.bat` /
-`verify_deploy.py` for Fly.
+6. v3.1.21 (2026-12-08): `deploy.bat` and `verify_deploy.py` rewritten for Fly.
+
+Left to do: delete the Vercel project, cancel Supabase.

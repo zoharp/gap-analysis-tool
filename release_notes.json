@@ -1,5 +1,14 @@
 [
   {
+    "version": "3.1.21",
+    "date": "2026-12-08",
+    "changes": [
+      "✨ **`deploy.bat` deploys to Fly** - build, audit, commit, push, `fly deploy`, then verify the live domain; any failed step stops it and says what state production is in, with the rollback command. A failing `npm audit` warns instead of blocking, so a dev-tool advisory cannot hold up an urgent fix.",
+      "✨ **`verify_deploy.py` checks what matters on Fly** - the domain serves the exact bundle just built, carries the current version, is answered by Fly, has every API route mounted, redirects http to https, runs exactly one machine, and has the database open on the volume. Read-only, so it can be run any time.",
+      "🐛 **The verifier no longer reports a false outage on this machine** - local Python rejected every Let's Encrypt certificate (an outdated root in the Windows store), which made every HTTPS check fail on a healthy site. It now uses the `certifi` CA bundle when available and prints the real reason for any network failure."
+    ]
+  },
+  {
     "version": "3.1.20",
     "date": "2026-12-08",
     "changes": [

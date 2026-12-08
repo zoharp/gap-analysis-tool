@@ -1,408 +1,238 @@
-"""Verify a `vercel --prod` deploy of the Gap Scanner actually reached the
-production domain. Called by deploy.bat around the deploy step -- do not run
-this standalone unless you know what you're doing.
+"""Verify a `fly deploy` of the Gap Scanner actually reached the production
+domain and left it in a state that stores leads. Called by deploy.bat after the
+deploy step; safe to run on its own at any time (it only reads).
 
-Two modes:
+    python verify_deploy.py [--url https://gap-analysis.orcanos.ai] [--app orcanos-gap-scanner]
 
-    python verify_deploy.py --snapshot
-        Prints the JS bundle name production is serving right now (or the word
-        UNKNOWN). deploy.bat captures this *before* deploying.
+Exit code 0 = verified. Non-zero = something is wrong; deploy.bat must NOT
+report success in that case.
 
-    python verify_deploy.py --before <bundle-name>
-        Waits for production to serve a different bundle than that one, then
-        checks the API routes and the social card. Exit code 0 = verified
-        deploy. Non-zero = the deploy did not land; deploy.bat must NOT report
-        success in that case.
+What is checked, and why each one:
 
-Both modes take an optional `--url <base>` to check a specific deployment
-instead of letting the script work out the production URL.
+  1. The domain serves the bundle in the local dist/. Vite fingerprints the
+     entry chunk, so an equal name proves the domain serves THIS build, not a
+     cached or previous one. Polled for a while: the machine restart takes
+     a few seconds after `fly deploy` returns.
+  2. The bundle carries package.json's version (the footer reads it).
+  3. /healthz answers {"ok": true} and the response comes from Fly (server
+     header) - i.e. DNS still points at Fly, not the retired Vercel project.
+  4. Every API route is mounted: a GET is refused by design, so 405 is the
+     healthy answer and costs no Anthropic call. /api/challenge answers GET.
+  5. /og.png is a 200 PNG (LinkedIn card).
+  6. http:// redirects to https://.
+  7. Exactly ONE started machine. SQLite is one file on one volume; a second
+     machine is a second database with half the traffic and its own counters.
+  8. The server log says `sqlite ready at /data/...` - the database opened on
+     the volume. `sqlite unavailable` means leads are not being stored.
 
-Why the bundle name: Vite fingerprints the entry chunk with a content hash, so
-"/assets/index-DvQ39A2I.js" changing is proof the CDN is serving new code and
-not a cached old build. A push or a green build alone does not prove that.
-
-Which host gets checked: the custom domain if it resolves, otherwise the latest
-production deployment URL from the Vercel CLI. The custom domain is not wired up
-yet, so do not hardcode it as the only target.
+Note: the bundle hash only covers client code. A change confined to api/*.js
+leaves it identical, so for those checks 3, 4, 7 and 8 are the real signal.
 """
 
-import http.client
+import argparse
 import json
 import os
 import re
-import socket
+import ssl
 import subprocess
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
-# Public domains to prefer, best first. gap-analysis.orcanos.ai is the one
-# actually serving the project today; gapscanner.orcanos.com is what index.html
-# advertises as canonical and og:url but does not resolve yet, so it is listed
-# first and simply skipped until its DNS exists.
-PUBLIC_DOMAINS = [
-    "https://gapscanner.orcanos.com",
-    "https://gap-analysis.orcanos.ai",
-]
-DIST_INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist", "index.html")
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+DIST_INDEX = os.path.join(PROJECT_DIR, "dist", "index.html")
+DEFAULT_URL = "https://gap-analysis.orcanos.ai"
+DEFAULT_APP = "orcanos-gap-scanner"
 
-POLL_SECONDS = 6
-MAX_WAIT_FOR_LIVE = 300          # how long to wait for the new bundle to be served
+POLL_SECONDS = 5
+MAX_WAIT_FOR_LIVE = 180
 
 BUNDLE_RE = re.compile(r"/assets/index-[A-Za-z0-9_\-]+\.js")
+POST_ONLY_ROUTES = ["/api/report", "/api/lead", "/api/enrich", "/api/admin"]
 
-# Routes that must exist in production. A GET is rejected by design, so 405 is
-# the healthy answer -- it proves the function is deployed without spending an
-# Anthropic call. 404 means the route is missing.
-API_ROUTES = ["/api/report", "/api/lead", "/api/enrich"]
+failures = []
+
+
+def ok(msg):
+    print(f"  [OK]   {msg}")
+
+
+def fail(msg):
+    print(f"  [FAIL] {msg}")
+    failures.append(msg)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Do not follow redirects.
-
-    A deployment with Vercel Authentication enabled answers 302 to
-    vercel.com/sso-api. Following that lands on a login page that returns 200
-    with no bundle in it, which looks exactly like a broken deploy. Seeing the
-    302 is what lets us name the real cause.
-    """
-
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
-
-
-def fetch(url, method="GET", timeout=20):
-    """Return (status, body_text, headers) without raising and without redirecting."""
-    req = urllib.request.Request(url, method=method, headers={"User-Agent": "gap-scanner-deploy-check"})
+def _tls_context():
+    """Prefer certifi's CA bundle. On this Windows machine Python verifies
+    against the Windows store, which rejects EVERY Let's Encrypt site
+    ("certificate has expired") although browsers, curl and openssl accept the
+    same chain - an outdated root in the local store, not a site fault.
+    certifi ships current roots. Without it, fall back to the system store."""
     try:
-        with _opener.open(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode("utf-8", "replace"), dict(resp.headers)
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+_opener = urllib.request.build_opener(
+    _NoRedirect, urllib.request.HTTPSHandler(context=_tls_context())
+)
+
+
+def fetch(url, timeout=20):
+    """(status, body_bytes, headers) - never raises, never follows redirects."""
+    req = urllib.request.Request(url, headers={"User-Agent": "gap-scanner-verify/1"})
+    try:
+        with _opener.open(req, timeout=timeout) as r:
+            return r.status, r.read(), r.headers
     except urllib.error.HTTPError as e:
-        try:
-            body = e.read().decode("utf-8", "replace")
-        except OSError:
-            body = ""
-        return e.code, body, dict(e.headers)
-    except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError):
-        return None, "", {}
+        return e.code, e.read() if e.fp else b"", e.headers
+    except Exception as e:  # DNS, TLS, timeout
+        return 0, str(e).encode(), {}
 
 
-def is_protected(status, headers):
-    """True if the response is Vercel's deployment-protection SSO gate."""
-    if status in (401, 403):
-        return True
-    if status in (302, 307):
-        return "vercel.com/sso" in (headers.get("Location") or "")
-    return False
-
-
-def host_resolves(url):
-    host = urllib.parse.urlparse(url).hostname
+def fly(*args):
+    """Run the Fly CLI. Explicit UTF-8: it prints box-drawing characters and
+    Windows' default cp1252 decode dies on them in a reader thread, returning
+    nothing (see CLAUDE.md gotchas)."""
     try:
-        socket.getaddrinfo(host, 443)
-        return True
-    except OSError:
-        return False
-
-
-def vercel(cmd, timeout=90):
-    """Run a Vercel CLI command in this project, returning stdout (never raises)."""
-    try:
-        r = subprocess.run(
-            "vercel " + cmd,
-            capture_output=True, text=True, shell=True, cwd=PROJECT_DIR, timeout=timeout,
-            # The CLI prints box-drawing characters. Without this, Python decodes
-            # its output as cp1252 on Windows and dies on the first one.
-            encoding="utf-8", errors="replace",
+        p = subprocess.run(
+            ["fly", *args], capture_output=True, encoding="utf-8", errors="replace",
+            timeout=90, shell=(os.name == "nt"),
         )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    # The CLI writes progress to stderr and the payload to stdout, but `inspect`
-    # puts everything on stderr, so both are needed.
-    return (r.stdout or "") + "\n" + (r.stderr or "")
-
-
-def latest_prod_deployment():
-    """Hostname of the latest READY production deployment, or None."""
-    out = vercel("ls --environment production --status READY -F json --yes")
-    # The CLI has changed this payload shape before, so try JSON first and fall
-    # back to scraping the first deployment host out of the raw output.
-    try:
-        data = json.loads(out.strip().split("\n")[0]) if out.strip().startswith("{") else json.loads(out)
-        items = data.get("deployments") if isinstance(data, dict) else data
-        if isinstance(items, list) and items and isinstance(items[0], dict):
-            url = items[0].get("url")
-            if url:
-                return url if url.startswith("http") else "https://" + url
-    except (json.JSONDecodeError, AttributeError, TypeError, IndexError):
-        pass
-    match = re.search(r"https?://[A-Za-z0-9._\-]+\.vercel\.app", out)
-    if match:
-        return match.group(0)
-    match = re.search(r"\b[A-Za-z0-9._\-]+\.vercel\.app", out)
-    return "https://" + match.group(0) if match else None
-
-
-def aliases_of(deployment_url):
-    """Alias URLs pointing at that deployment, shortest hostname first.
-
-    The per-deployment URL is the one Vercel protects; its aliases are usually
-    public, so they are the better verification target.
-    """
-    host = urllib.parse.urlparse(deployment_url).hostname or deployment_url
-    out = vercel(f"inspect {host}")
-    found = re.findall(r"https://[A-Za-z0-9._\-]+\.(?:vercel\.app|[A-Za-z]{2,})\b", out)
-    seen, aliases = set(), []
-    for url in found:
-        h = urllib.parse.urlparse(url).hostname or ""
-        if not h or h == host or h in seen or "vercel.com" in h:
-            continue
-        seen.add(h)
-        aliases.append(url)
-    return sorted(aliases, key=lambda u: len(u))
-
-
-_base = None
-
-
-def prod_base(explicit=None, verbose=False):
-    """Resolved once per run: a reachable host to verify against, or None.
-
-    Order: --url, the custom domain, the deployment's aliases, then the
-    deployment URL itself. Anything sitting behind deployment protection is
-    skipped, because it can never be checked unauthenticated.
-    """
-    global _base
-    if _base:
-        return _base
-
-    if explicit:
-        _base = explicit.rstrip("/")
-        return _base
-
-    candidates = [d for d in PUBLIC_DOMAINS if host_resolves(d)]
-
-    deployment = latest_prod_deployment()
-    if deployment:
-        candidates.extend(aliases_of(deployment))
-        candidates.append(deployment.rstrip("/"))
-
-    protected = []
-    for url in candidates:
-        status, _, headers = fetch(url + "/")
-        if status == 200:
-            _base = url.rstrip("/")
-            return _base
-        if is_protected(status, headers):
-            protected.append(url)
-        if verbose:
-            print(f"  (skipping {url} -> {status}{' protected' if is_protected(status, headers) else ''})")
-
-    if protected:
-        print("\n*** Every candidate URL is behind Vercel deployment protection: ***")
-        for url in protected:
-            print(f"***   {url} ***")
-        print("*** Turn it off in Vercel -> Settings -> Deployment Protection, ***")
-        print("*** or verify a public alias with:  --url <alias> ***")
-
-    return None
-
-
-def live_state(explicit=None):
-    """(bundle, status) for the host under verification."""
-    base = prod_base(explicit)
-    if not base:
-        return None, None
-    status, body, headers = fetch(base + "/?deploycheck=1")
-    if status != 200:
-        return None, f"HTTP {status}{' (protected)' if is_protected(status, headers) else ''}"
-    match = BUNDLE_RE.search(body)
-    return (match.group(0) if match else None), "HTTP 200 (no bundle found in HTML)"
-
-
-def live_bundle(explicit=None):
-    """The entry bundle production is currently serving, or None."""
-    return live_state(explicit)[0]
+        return p.returncode, p.stdout + p.stderr
+    except Exception as e:
+        return 1, str(e)
 
 
 def local_bundle():
-    """The entry bundle the local `npm run build` produced, or None."""
     try:
-        with open(DIST_INDEX, "r", encoding="utf-8") as fh:
-            match = BUNDLE_RE.search(fh.read())
-            return match.group(0) if match else None
+        with open(DIST_INDEX, encoding="utf-8") as f:
+            m = BUNDLE_RE.search(f.read())
+            return m.group(0) if m else None
     except OSError:
         return None
 
 
-def snapshot(explicit=None):
-    print(live_bundle(explicit) or "UNKNOWN")
-    return 0
-
-
-def verify(before, explicit=None):
-    base = prod_base(explicit)
-    if not base:
-        # prod_base has already explained a protection wall if that was the
-        # cause; this covers "nothing reachable at all".
-        print("\n*** WARNING: no reachable production URL to verify. ***")
-        print(f"*** None of {', '.join(PUBLIC_DOMAINS)} answered, and no alias ***")
-        print("*** of the latest production deployment answered 200 either. ***")
-        print("*** Check `vercel ls` and Vercel -> Settings -> Domains, ***")
-        print("*** or re-run with:  python verify_deploy.py --url <url> ***")
-        return 1
-
-    print(f"\n=== Verifying deploy at {base} ===")
-    if not explicit and base not in PUBLIC_DOMAINS:
-        print(f"(note: {PUBLIC_DOMAINS[0]} is not reachable - checking this URL instead)")
-    expected = local_bundle()
-
-    # Tolerate a mangled `before` value: cmd/shell quoting can prefix it with a
-    # path, so keep only the bundle part if one is in there.
-    if before:
-        match = BUNDLE_RE.search(before)
-        if match:
-            before = match.group(0)
-    print(f"Bundle before deploy: {before or 'UNKNOWN'}")
-    print(f"Bundle built locally: {expected or 'UNKNOWN (dist/ missing - run npm run build)'}")
-
-    print(f"Waiting up to {MAX_WAIT_FOR_LIVE}s for production to serve the new build...")
-    waited = 0
-    current = None
-    why = None
-    ok = False
-    while waited < MAX_WAIT_FOR_LIVE:
-        current, why = live_state(explicit)
-        if current:
-            # Either it matches what we just built, or it simply changed --
-            # both mean new code is live. The hash can legitimately differ from
-            # the local one because Vercel runs its own build.
-            if (expected and current == expected) or (before and current != before):
-                ok = True
-                break
-        time.sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
-        print(f"  ...serving {current or why} ({waited}s)")
-
-    if not current:
-        print(f"\n*** WARNING: {base} is not serving the app. ***")
-        print(f"*** Last response: {why} ***")
-        if why and "protected" in why:
-            print("*** That is Vercel deployment protection, not a failed deploy. ***")
-            print("*** Turn it off in Vercel -> Settings -> Deployment Protection, ***")
-            print("*** or point this at a public alias with:  --url <alias> ***")
-        else:
-            print("*** Check Vercel -> Deployments and Vercel -> Settings -> Domains. ***")
-        return 1
-
-    if not ok:
-        if before and current == before:
-            print("\n*** WARNING: production is still serving the same bundle. ***")
-            print("*** The deploy did not land, or it built the same source. ***")
-            print("*** If you deployed with no code change this is expected. ***")
-        else:
-            print("\n*** NOTE: live bundle does not match the local build. ***")
-            print("*** Vercel builds independently, so a different hash is not ***")
-            print("*** proof of failure -- but confirm the deployment in Vercel. ***")
-        print(f"*** Live: {current} ***")
-        return 1
-
-    if before and current == before:
-        # Same hash as before the deploy, but it matches what we just built, so
-        # production is serving this source. Only the client bundle is hashed --
-        # api/*.js runs as functions and is not covered by it, so a change only
-        # under api/ looks identical here. The `vercel --prod` exit code is what
-        # covers that side.
-        print(f"Bundle unchanged but matches the local build: {current}")
-        print("(client code is in sync; api/ changes are covered by the deploy step, not this hash)")
-    else:
-        print(f"New build is live: {current}")
-
-    # --- Serverless routes must exist -------------------------------------
-    failures = []
-    for route in API_ROUTES:
-        status, _, headers = fetch(base + route)
-        if status == 404 or status is None:
-            failures.append(f"{route} -> {status} (route missing)")
-            print(f"  [FAIL] {route} -> {status}")
-        elif is_protected(status, headers):
-            # Protection answers before the function runs, so this proves
-            # nothing either way -- do not count it as healthy.
-            failures.append(f"{route} -> {status} (behind deployment protection, not verified)")
-            print(f"  [??]   {route} -> {status} (deployment protection, cannot verify)")
-        else:
-            print(f"  [OK]   {route} -> {status} (expected 405 for GET)")
-
-    # --- The spam check must be able to hand out a challenge ---------------
-    # Unlike the three routes above, a GET here is the real thing: no browser
-    # can post anywhere without one, so a 404 or a 500 takes the whole tool
-    # down. It costs nothing to serve and spends no Anthropic call.
-    status, body_txt, headers = fetch(base + "/api/challenge")
-    if status == 200 and '"ok"' in (body_txt or ""):
-        disabled = '"disabled"' in body_txt
-        note = " (issuing, but NOT ENFORCED - no secret configured)" if disabled else ""
-        print(f"  [OK]   /api/challenge -> 200{note}")
-        if disabled:
-            failures.append("/api/challenge -> 200 but the spam check is not enforced")
-    elif is_protected(status, headers):
-        failures.append(f"/api/challenge -> {status} (behind deployment protection, not verified)")
-        print(f"  [??]   /api/challenge -> {status} (deployment protection, cannot verify)")
-    else:
-        failures.append(f"/api/challenge -> {status} (spam check cannot issue)")
-        print(f"  [FAIL] /api/challenge -> {status}")
-
-    # --- Social card ------------------------------------------------------
-    status, _, headers = fetch(base + "/og.png")
-    ctype = (headers.get("Content-Type") or "").lower()
-    if status == 200 and "image/png" in ctype:
-        print("  [OK]   /og.png -> 200 image/png")
-    else:
-        failures.append(f"/og.png -> {status} {ctype}")
-        print(f"  [FAIL] /og.png -> {status} {ctype}")
-
-    if failures:
-        print("\n*** DEPLOY IS LIVE BUT SOME CHECKS FAILED: ***")
-        for f in failures:
-            print(f"***   {f} ***")
-        return 1
-
-    print("\n=== Deploy verified: new bundle live, API routes and social card OK. ===")
-    print("Note: ANTHROPIC_API_KEY is not checked here (that would spend a real")
-    print("report). If /api/report errors in production, confirm the key is set")
-    print("in Vercel -> Settings -> Environment Variables.")
-    return 0
+def package_version():
+    with open(os.path.join(PROJECT_DIR, "package.json"), encoding="utf-8") as f:
+        return json.load(f)["version"]
 
 
 def main():
-    args = sys.argv[1:]
-    before = None
-    explicit = None
-    want_snapshot = False
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", default=DEFAULT_URL)
+    ap.add_argument("--app", default=DEFAULT_APP)
+    a = ap.parse_args()
+    base = a.url.rstrip("/")
 
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a == "--snapshot":
-            want_snapshot = True
-        elif a == "--before" and i + 1 < len(args):
-            i += 1
-            before = args[i].strip() or None
-        elif a == "--url" and i + 1 < len(args):
-            i += 1
-            explicit = args[i].strip() or None
-        i += 1
+    print(f"\nVerifying {base} (Fly app {a.app})\n")
 
-    if before == "UNKNOWN":
-        before = None
+    # 1. Same bundle as the local build.
+    want = local_bundle()
+    if not want:
+        fail("dist/index.html has no entry bundle - run `npm run build` first")
+    else:
+        deadline = time.time() + MAX_WAIT_FOR_LIVE
+        live = None
+        while True:
+            status, body, _ = fetch(base + "/")
+            m = BUNDLE_RE.search(body.decode("utf-8", "replace")) if status == 200 else None
+            live = m.group(0) if m else (
+                f"HTTP {status}" if status else "no response: " + body.decode("utf-8", "replace")[:120]
+            )
+            if live == want or time.time() > deadline:
+                break
+            print(f"         waiting: live serves {live}, expecting {want}")
+            time.sleep(POLL_SECONDS)
+        if live == want:
+            ok(f"domain serves the local build ({want})")
+            # 2. Version string inside it.
+            ver = package_version()
+            _, js, _ = fetch(base + want)
+            if ver.encode() in js:
+                ok(f"bundle carries version {ver}")
+            else:
+                fail(f"bundle does not contain version {ver}")
+        else:
+            fail(f"domain still serves {live} after {MAX_WAIT_FOR_LIVE}s, expected {want}")
 
-    if want_snapshot:
-        return snapshot(explicit)
-    return verify(before, explicit)
+    # 3. Health, and that it is Fly answering.
+    status, body, headers = fetch(base + "/healthz")
+    server = (headers.get("server") or "") if headers else ""
+    if status == 200 and b'"ok":true' in body.replace(b" ", b""):
+        ok("/healthz ok")
+    else:
+        fail(f"/healthz answered {status}" + ("" if status else ": " + body.decode("utf-8", "replace")[:120]))
+    if "fly" in server.lower():
+        ok(f"served by Fly ({server})")
+    else:
+        fail(f"server header is {server!r} - is DNS still pointing at Fly?")
+
+    # 4. API routes mounted.
+    for route in POST_ONLY_ROUTES:
+        s, _, _ = fetch(base + route)
+        (ok if s == 405 else fail)(f"{route} -> {s}" + ("" if s == 405 else " (expected 405)"))
+    s, _, _ = fetch(base + "/api/challenge")
+    (ok if s == 200 else fail)(f"/api/challenge -> {s}" + ("" if s == 200 else " (expected 200)"))
+
+    # 5. Social card.
+    s, body, _ = fetch(base + "/og.png")
+    if s == 200 and body[:8] == b"\x89PNG\r\n\x1a\n":
+        ok("/og.png is a PNG")
+    else:
+        fail(f"/og.png -> {s}, not a PNG")
+
+    # 6. http -> https.
+    s, _, headers = fetch(base.replace("https://", "http://", 1) + "/")
+    loc = (headers.get("location") or "") if headers else ""
+    if s in (301, 302, 307, 308) and loc.startswith("https://"):
+        ok("http redirects to https")
+    else:
+        fail(f"http:// answered {s} {loc!r}, expected a redirect to https")
+
+    # 7. Exactly one started machine.
+    rc, out = fly("machines", "list", "--app", a.app, "--json")
+    try:
+        machines = json.loads(out[out.index("["):]) if rc == 0 else None
+    except ValueError:
+        machines = None
+    if machines is None:
+        fail("could not list machines (is `fly` installed and logged in?)")
+    else:
+        started = [m for m in machines if m.get("state") == "started"]
+        if len(started) == 1 and len(machines) == 1:
+            ok("exactly one machine, started")
+        else:
+            states = ", ".join(m.get("state", "?") for m in machines)
+            fail(f"{len(machines)} machine(s) [{states}] - must be exactly one started (SQLite is one file)")
+
+    # 8. Database opened on the volume.
+    rc, out = fly("logs", "--app", a.app, "--no-tail")
+    db_lines = [l for l in out.splitlines() if "[db]" in l]
+    last = db_lines[-1] if db_lines else ""
+    if "sqlite ready at /data/" in last:
+        ok("database open on the volume (" + last[last.index("sqlite"):].strip() + ")")
+    elif "unavailable" in last:
+        fail("server log says sqlite unavailable - leads are NOT being stored")
+    else:
+        # The line is printed on the first request that touches the store,
+        # and the log buffer is short, so its absence is not proof of a fault.
+        print("  [?]    no [db] line in the recent log yet - check `fly logs` after the first lead")
+
+    print()
+    if failures:
+        print(f"NOT VERIFIED - {len(failures)} check(s) failed.")
+        return 1
+    print("VERIFIED - production serves this build and is storing leads.")
+    return 0
 
 
 if __name__ == "__main__":

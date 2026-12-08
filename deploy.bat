@@ -1,45 +1,58 @@
 @echo off
-REM ============================================================
-REM RETIRED 2026-12-08. Production moved to Fly.io with a SQLite
-REM lead store, which cannot run on Vercel - a Vercel deploy would
-REM go green and then store no leads. Deploy with:  fly deploy
-REM The old script is kept below until it is rewritten for Fly.
-REM ============================================================
-echo.
-echo [!] deploy.bat is retired - production runs on Fly.io now.
-echo     Deploy with:  npm run build, then fly deploy
-echo     See FLY.md. Nothing was deployed.
-echo.
-pause
-exit /b 1
-
+setlocal
 cd /d "%~dp0"
 
 REM ============================================================
-REM Orcanos Gap Scanner - Deploy
-REM   build -> commit -> push to GitHub -> vercel --prod -> verify
+REM Orcanos Gap Scanner - Deploy to Fly.io
+REM   build -> commit -> push to GitHub -> fly deploy -> verify
 REM
-REM A push alone does NOT deploy this project and `vercel --prod`
-REM printing a URL does NOT prove the domain serves it, so the
-REM last step checks the live production domain.
+REM Production is the Fly app orcanos-gap-scanner, serving
+REM https://gap-analysis.orcanos.ai, with the leads in a SQLite
+REM file on its volume (see FLY.md). A green `fly deploy` proves
+REM the machine is healthy, not that the domain serves the new
+REM build, so the last step checks the live domain.
+REM
+REM Never deploy this project to Vercel: SQLite cannot run there
+REM and a Vercel deploy would store no leads.
 REM
 REM NOTE: keep this file pure ASCII with CRLF. Box-drawing/arrow
 REM characters get mangled by the console codepage and corrupt
-REM the parser (see CLAUDE.md rule 7).
+REM the parser (see CLAUDE.md rule 9).
 REM ============================================================
+
+set "FLY_APP=orcanos-gap-scanner"
+set "LIVE_URL=https://gap-analysis.orcanos.ai"
 
 title Gap Scanner Deploy
 
 echo.
 echo ============================================================
-echo  Orcanos Gap Scanner - Deploy to production
+echo  Orcanos Gap Scanner - Deploy to production (Fly.io)
 echo ============================================================
 
 REM ---- Preflight ---------------------------------------------
-where vercel >nul 2>&1
+where fly >nul 2>&1
 if errorlevel 1 (
     echo.
-    echo Vercel CLI not found. Install it first:  npm i -g vercel
+    echo [!] Fly CLI not found. Install it:
+    echo     powershell -Command "iwr https://fly.io/install.ps1 -useb | iex"
+    pause
+    exit /b 1
+)
+
+fly auth whoami >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo [!] Not logged in to Fly. Run:  fly auth login
+    pause
+    exit /b 1
+)
+
+where python >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo [!] Python not found - the live verification step needs it.
+    echo     Install Python 3, or deploy by hand with:  fly deploy
     pause
     exit /b 1
 )
@@ -49,7 +62,7 @@ if not exist node_modules (
     echo === node_modules missing - running npm install ===
     call npm install
     if errorlevel 1 (
-        echo npm install failed.
+        echo [!] npm install failed.
         pause
         exit /b 1
     )
@@ -62,9 +75,21 @@ echo === Building ===
 call npm run build
 if errorlevel 1 (
     echo.
-    echo Build failed. Nothing was committed, pushed or deployed.
+    echo [!] Build failed. Nothing was committed, pushed or deployed.
     pause
     exit /b 1
+)
+
+REM Audit is a warning, not a gate: a new advisory in a dev-only
+REM tool should not block an urgent fix. CLAUDE.md wants it at 0.
+echo.
+echo === npm audit ===
+call npm audit --audit-level=high >nul 2>&1
+if errorlevel 1 (
+    echo [!] npm audit reports high-severity issues. Deploying anyway;
+    echo     run "npm audit fix" afterwards and redeploy.
+) else (
+    echo [OK] no high-severity vulnerabilities
 )
 
 REM ---- Commit ------------------------------------------------
@@ -78,22 +103,22 @@ if not defined HAS_CHANGES (
 )
 
 echo.
+git status --short
+echo.
+set "MSG="
 set /p MSG="Commit message: "
-if "%MSG%"=="" (
-    echo No message provided, aborting.
+if not defined MSG (
+    echo No message provided, aborting. Nothing was deployed.
+    pause
     exit /b 1
 )
 
 echo.
-echo === Staging changes ===
-git add -A
-git status --short
-
-echo.
 echo === Committing ===
+git add -A
 git commit -m "%MSG%"
 if errorlevel 1 (
-    echo Commit failed.
+    echo [!] Commit failed. Nothing was deployed.
     pause
     exit /b 1
 )
@@ -103,54 +128,41 @@ echo.
 echo === Pushing to GitHub ===
 git push
 if errorlevel 1 (
-    echo Push failed. Nothing was deployed.
+    echo [!] Push failed. Nothing was deployed.
     pause
     exit /b 1
 )
 
 REM ---- Deploy ------------------------------------------------
-REM What production serves right now, so the verifier can tell
-REM whether the new build actually replaced it.
-set "BEFORE=UNKNOWN"
-where python >nul 2>&1
-if not errorlevel 1 (
-    for /f "delims=" %%v in ('python "%~dp0verify_deploy.py" --snapshot') do set "BEFORE=%%v"
-)
-
+REM Remote build on Fly's builder - no local Docker needed. This
+REM restarts the single machine: a few seconds of downtime, and
+REM a report streaming at that moment is cut off.
 echo.
-echo === Deploying to production ^(vercel --prod^) ===
-call vercel --prod --yes
+echo === Deploying to Fly ^(%FLY_APP%^) ===
+call fly deploy --app %FLY_APP% --remote-only
 if errorlevel 1 (
     echo.
-    echo === DEPLOY FAILED. Code is on GitHub; production still runs old code. ===
+    echo [!] DEPLOY FAILED. Code is on GitHub; production still runs the
+    echo     previous release. See the output above, or: fly logs
     pause
     exit /b 1
 )
 
 REM ---- Verify ------------------------------------------------
-where python >nul 2>&1
+python "%~dp0verify_deploy.py" --url %LIVE_URL% --app %FLY_APP%
 if errorlevel 1 (
     echo.
-    echo === Python not found - skipping live verification. ===
-    echo === Deploy was submitted, but production status is UNKNOWN. ===
-    echo === Check https://gapscanner.orcanos.com/ manually. ===
-    pause
-    exit /b 1
-)
-
-python "%~dp0verify_deploy.py" --before "%BEFORE%"
-if errorlevel 1 (
-    echo.
-    echo === DEPLOY SUBMITTED BUT NOT VERIFIED LIVE. See warnings above. ===
-    echo === Check Vercel - Deployments, and Settings - Domains. ===
+    echo [!] DEPLOYED BUT NOT VERIFIED. See the failed checks above.
+    echo     Roll back if needed:  fly releases, then
+    echo     fly deploy --image registry.fly.io/%FLY_APP%:^<tag^>
     pause
     exit /b 1
 )
 
 echo.
-echo === Done! Deployed and verified live at https://gapscanner.orcanos.com/ ===
+echo === Done! Deployed and verified live at %LIVE_URL% ===
 echo.
 echo Reminders:
-echo   - ANTHROPIC_API_KEY must be set in Vercel Environment Variables.
+echo   - Secrets change with: fly secrets set NAME=value  ^(no redeploy^)
 echo   - If og.png changed, re-crawl it with the LinkedIn Post Inspector.
 pause

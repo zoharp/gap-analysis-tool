@@ -1,0 +1,36 @@
+# Fly.io config. Set `app` and `primary_region` before the first `fly launch`
+# / `fly deploy` - see FLY.md.
+
+app = "orcanos-gap-scanner"
+primary_region = "fra"
+
+[build]
+
+[env]
+  PORT = "8080"
+  SQLITE_PATH = "/data/gap-scanner.db"
+
+# The SQLite file lives here. Anything outside /data is wiped on every deploy.
+[mounts]
+  source = "gap_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Exactly one machine, always on. SQLite is one file on one volume: a second
+  # machine would be a second, separate database with its own rate limits.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

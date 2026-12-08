@@ -38,7 +38,8 @@ const fmtSize = (v) => (Number.isFinite(v) ? Math.round(v / 1024) + " KB" : "");
  * An API cost is cents, not dollars — a report is around $0.09, so rounding to
  * the nearest cent throws away most of the difference between one report and
  * the next. Three decimals keeps that visible without printing noise.
- * Supabase returns `numeric` as a string, hence the coercion.
+ * Coerced defensively: PostgREST used to send `numeric` as a string, and
+ * SQLite sends a number. Both pass through Number().
  */
 const fmtCost = (v) => {
   const n = Number(v);
@@ -67,8 +68,8 @@ export default function Admin() {
   const [password, setPassword] = useState("");
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
-  // Whole-table spend, not the filtered page — see the note on the RPC in
-  // schema.sql. Null when the aggregate failed or Supabase is not configured.
+  // Whole-table spend, not the filtered page — see reportCosts() in
+  // api/_db.js. Null when the aggregate failed or the store is unavailable.
   const [costs, setCosts] = useState(null);
   const [state, setState] = useState("idle"); // idle|loading|ready|error
   const [error, setError] = useState("");

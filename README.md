@@ -1,21 +1,26 @@
-# Orcanos Gap Scanner v2
+# Orcanos Gap Scanner
 
-A public lead-generation tool. A prospect answers 11 click-only questions and
-gets a scored compliance-readiness assessment; the full auditor-style memo is
-gated behind an email address, which is the lead.
+A public lead-generation tool for medical device companies, live at
+**https://gap-analysis.orcanos.ai**. A prospect answers click-only questions and
+gets a scored compliance-readiness assessment plus a streamed auditor-style memo.
 
-**Live flow:** landing → 5 profile questions → 6–13 assessment questions →
-score, benchmark, findings and cost model (instant, no AI) → email gate →
-streamed written assessment.
+**Live flow:** landing → details (the lead is captured here) → 5 profile
+questions → 12–15 assessment questions → score, benchmark, findings and cost
+model (instant, no AI) → streamed written assessment, stored with its PDF.
 
 ```bash
 npm install
-cp .env.example .env          # add ANTHROPIC_API_KEY
-npx vercel dev                # full stack incl. /api  →  http://localhost:3000
+cp .env.example .env          # add ANTHROPIC_API_KEY (+ ADMIN_PASSWORD for #admin)
+npm run serve                 # build + server.js: UI, /api and SQLite → http://localhost:3000
 ```
 
-`npm run dev` runs the UI alone on :5173 and proxies `/api` to :3000, so run
-`vercel dev` alongside it if you want the report endpoint while doing UI work.
+`run_dev.bat` does the same on Windows and opens the browser. `npm run dev` runs
+the UI alone on :5173 with hot reload and proxies `/api` to :3000, so run
+`npm start` alongside it for the API while doing UI work.
+
+Leads are stored in a SQLite file, `data/gap-scanner.db` (gitignored). The app
+runs on **Fly.io** — see [`FLY.md`](FLY.md). The authoritative developer guide
+is [`CLAUDE.md`](CLAUDE.md); the table is described in [`SCHEMA.md`](SCHEMA.md).
 
 ---
 
@@ -59,9 +64,15 @@ hourly rate) if they disagree.
 ## Project layout
 
 ```
+server.js           Node server: serves dist/ and mounts every api/*.js at /api/<name>
 api/
   report.js         one streamed Claude call; validates payload, re-scores, prompts
-  lead.js           lead capture → Supabase / webhook / HubSpot (all optional)
+  lead.js           lead capture → SQLite, plus webhook / HubSpot (optional)
+  enrich.js         reads the prospect's website (SSRF-guarded) into a brief
+  admin.js          password-protected read of the leads for #admin
+  _db.js            the SQLite store: schema, migrations and every query
+  _sink.js / _pdf.js  stores the finished memo and the PDF drawn from it
+  _guard.js / _captcha.js  quotas, origin check, invisible proof-of-work captcha
 public/
   og.png            static 1200×630 social card for LinkedIn / Slack previews
 src/
@@ -76,30 +87,34 @@ src/
     storage.js      localStorage resume
   screens/          Landing, Profile, Assessment, Results
   components/       Header, ScoreRing, Markdown
-supabase/schema.sql lead table + the query that replaces the placeholder benchmarks
+scripts/            import_supabase.mjs — the one-time copy from the retired Supabase
+supabase/schema.sql retired Postgres schema, kept as a record
+Dockerfile, fly.toml  the Fly.io image and app config
 legacy/             v1 single-file app and its docs, for reference
 ```
 
 ---
 
-## Deploying to Vercel
+## Deploying (Fly.io)
 
 ```bash
-npx vercel            # first deploy (links the project)
-npx vercel --prod
+npm run build         # must be clean
+fly deploy            # builds the Docker image remotely, replaces the one machine
 ```
 
-Then set environment variables in **Project → Settings → Environment
-Variables**. `ANTHROPIC_API_KEY` is the only required one.
+Secrets are set with `fly secrets set NAME=value`; `ANTHROPIC_API_KEY` is the
+only one required for the tool to work, `ADMIN_PASSWORD` for `#admin`. First-time
+setup, data upload, backups and the cutover record are in [`FLY.md`](FLY.md).
 
 > Never prefix a secret with `VITE_`. Vite inlines `VITE_*` variables into the
 > public bundle — that is precisely the v1 bug this rewrite exists to fix.
 
-Add a custom domain under **Settings → Domains** (e.g.
-`gapscanner.orcanos.com`), then update the three absolute URLs in
-[`index.html`](index.html) (`og:url`, `og:image`, `canonical`) so LinkedIn
-previews resolve. `og:image` must be an absolute URL on your real domain —
-relative paths and preview-deployment URLs will not render a card.
+> `deploy.bat` and `vercel --prod` are retired: SQLite cannot run on Vercel, and
+> a Vercel deploy would store no leads. `deploy.bat` now refuses to run.
+
+The canonical URLs in [`index.html`](index.html) (`og:url`, `og:image`,
+`canonical`) must be absolute URLs on the real domain for LinkedIn previews to
+resolve.
 
 The preview image is a static file, [`public/og.png`](public/og.png), rather
 than a rendered endpoint: LinkedIn and Slack cache it hard and a cold-start
@@ -109,16 +124,15 @@ re-crawl, or the old image will keep appearing for weeks.
 
 ### Where leads go
 
-Configure **at least one** destination before sending traffic, or leads land
-only in the Vercel function log:
+Every lead is written to the SQLite file. Two optional mirrors run alongside it:
 
 | Env vars | Destination |
 |---|---|
-| `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` | `public.gap_leads` — run [`supabase/schema.sql`](supabase/schema.sql) first |
+| — (always on) | `gap_leads` in SQLite (`SQLITE_PATH`, `/data/gap-scanner.db` on Fly) — also holds the memo, PDF and cost |
 | `LEAD_WEBHOOK_URL` | Any webhook: Zapier, Make, n8n, Slack, your own endpoint |
 | `HUBSPOT_TOKEN` | HubSpot contact (creates or updates on duplicate email) |
 
-All three run in parallel and independently; a failure in one does not block the
+All of them run in parallel and independently; a failure in one does not block the
 others, and no failure ever blocks the user from getting their report.
 
 For HubSpot, create these custom contact properties first (single-line text):
@@ -133,8 +147,9 @@ For HubSpot, create these custom contact properties first (single-line text):
    [`src/data/benchmarks.js`](src/data/benchmarks.js) contains estimates, not
    measured data. The UI labels them honestly ("typical range we see") and the
    file says so in a comment — do not relabel them as survey or research data
-   without real data behind them. Once you have ~20 submissions per segment in
-   Supabase, the SQL at the bottom of `schema.sql` gives you the real medians.
+   without real data behind them. Once you have ~20 submissions per segment,
+   compute the medians from `gap_leads` (the Postgres query at the bottom of
+   `supabase/schema.sql` shows the grouping).
 
 2. **The demo URL.** `DEMO_URL` at the top of
    [`src/screens/Results.jsx`](src/screens/Results.jsx) points at
@@ -145,15 +160,14 @@ For HubSpot, create these custom contact properties first (single-line text):
    Nothing currently sends that email — wire it into your webhook or add a send
    step, or soften the copy.
 
-4. **Cost per report.** One report is roughly 3k input / 3k output tokens on
-   `claude-opus-5` — about **$0.09**. At 500 reports/month that is ~$45. To cut
+4. **Cost per report.** Measured per report and shown on `#admin` — about
+   **$0.075** on `claude-opus-5`. At 500 reports/month that is ~$38. To cut
    it, lower `output_config.effort` from `"medium"` to `"low"` in
    `api/report.js`, or switch the model to `claude-sonnet-5`.
 
-5. **Rate limiting is per warm instance.** The in-memory limiter in
-   `api/report.js` (6 reports/hour/IP) is friction against casual abuse, not a
-   hard quota — Vercel runs multiple instances. If this gets attention, move the
-   counter into Supabase or Upstash.
+5. **Rate limits are real only on one machine.** The counters live in the
+   SQLite file, so they are a true ceiling while Fly runs exactly one machine
+   (as configured). Scale out and you need Redis (`KV_REST_API_URL`) instead.
 
 ---
 

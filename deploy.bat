@@ -1,4 +1,18 @@
 @echo off
+REM ============================================================
+REM RETIRED 2026-12-08. Production moved to Fly.io with a SQLite
+REM lead store, which cannot run on Vercel - a Vercel deploy would
+REM go green and then store no leads. Deploy with:  fly deploy
+REM The old script is kept below until it is rewritten for Fly.
+REM ============================================================
+echo.
+echo [!] deploy.bat is retired - production runs on Fly.io now.
+echo     Deploy with:  npm run build, then fly deploy
+echo     See FLY.md. Nothing was deployed.
+echo.
+pause
+exit /b 1
+
 cd /d "%~dp0"
 
 REM ============================================================

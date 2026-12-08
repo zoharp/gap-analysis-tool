@@ -85,7 +85,6 @@ function signingKey() {
   if (cachedKey !== undefined) return cachedKey;
   const source =
     process.env.CAPTCHA_SECRET ||
-    process.env.SUPABASE_SERVICE_KEY ||
     process.env.LEAD_WEBHOOK_TOKEN ||
     process.env.ANTHROPIC_API_KEY ||
     "";
@@ -172,7 +171,7 @@ function warnUnconfigured() {
   if (warned) return;
   warned = true;
   console.warn(
-    "[captcha] no secret derivable (CAPTCHA_SECRET / SUPABASE_SERVICE_KEY / LEAD_WEBHOOK_TOKEN / ANTHROPIC_API_KEY) - the spam check is not being enforced",
+    "[captcha] no secret derivable (CAPTCHA_SECRET / LEAD_WEBHOOK_TOKEN / ANTHROPIC_API_KEY) - the spam check is not being enforced",
   );
 }
 

@@ -29,14 +29,17 @@
 //      `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` + `..._TOKEN`. All the
 //      buckets go in one pipelined round trip. This is the cheapest thing to
 //      turn on and the one to prefer: free tier, no schema, no card.
-//   2. Supabase — `public.gap_rate_limits` + `gap_rate_hit()`. Use this if the
-//      project already has Supabase for the leads; no reason to add Redis too.
+//   2. SQLite — `gap_rate_limits` in the same file as the leads (api/_db.js).
+//      Always available on the Node server, and genuinely shared, because
+//      there is one process on one machine. This is what runs today.
 //   3. In-memory — the fallback when neither is set. It still works, but it is
 //      per instance, so treat every ceiling as "roughly N× this number" and do
 //      NOT rely on the global daily bucket to bound the Anthropic bill. Put a
 //      spend limit on the API key in the Anthropic console instead; that is the
 //      only ceiling that holds with no shared store.
 // ─────────────────────────────────────────────────────────────────────────────
+
+import { rateHit } from "./_db.js";
 
 const RPC_TIMEOUT_MS = 2500;
 
@@ -80,7 +83,10 @@ export const isFreeMailDomain = (d) => FREE_MAIL.has(d);
 // ── Request identity ────────────────────────────────────────────────────────
 
 export function clientIp(req) {
+  // Fly-Client-IP is set by Fly's proxy and cannot be supplied by the caller;
+  // the first X-Forwarded-For entry can, so it is only the fallback.
   return (
+    (req.headers["fly-client-ip"] || "").toString().trim() ||
     (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
     req.socket?.remoteAddress ||
     "unknown"
@@ -119,7 +125,7 @@ export function originOk(req) {
 
 // ── Quotas ──────────────────────────────────────────────────────────────────
 
-// In-memory fallback, used only when Supabase is not configured or unreachable.
+// In-memory fallback, used only when no other store is available.
 // Per warm instance, so treat it as friction rather than a ceiling.
 const local = new Map();
 
@@ -180,34 +186,12 @@ async function redisHit(buckets) {
   }
 }
 
-async function supabaseHit(buckets) {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key) return null;
-
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), RPC_TIMEOUT_MS);
-  try {
-    const r = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/gap_rate_hit`, {
-      method: "POST",
-      signal: ctl.signal,
-      headers: {
-        "Content-Type": "application/json",
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        p_buckets: buckets.map((b) => ({ key: b.key, window: b.windowSec, max: b.max })),
-      }),
-    });
-    if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 200)}`);
-    const blocked = await r.json(); // the offending key, or null
-    return blocked
-      ? { ok: false, key: String(blocked), store: "supabase" }
-      : { ok: true, store: "supabase" };
-  } finally {
-    clearTimeout(timer);
-  }
+// The local SQLite file (api/_db.js). Shared by every request because the
+// server is one long-lived process on one machine.
+async function sqliteHit(buckets) {
+  const blocked = rateHit(buckets);
+  if (blocked === undefined) return null; // store not available
+  return blocked ? { ok: false, key: blocked, store: "sqlite" } : { ok: true, store: "sqlite" };
 }
 
 /**
@@ -216,14 +200,14 @@ async function supabaseHit(buckets) {
  * `buckets`: [{ key, windowSec, max }] — falsy keys are skipped, so a caller
  * can pass a conditional bucket inline without branching.
  *
- * A counter outage must never take the tool down, so a Supabase failure falls
+ * A counter outage must never take the tool down, so a store failure falls
  * back to the in-memory limiter rather than rejecting the request.
  */
 export async function limit(buckets) {
   const usable = buckets.filter((b) => b && b.key && b.max > 0);
   if (!usable.length) return { ok: true, store: "none" };
 
-  for (const store of [redisHit, supabaseHit]) {
+  for (const store of [redisHit, sqliteHit]) {
     try {
       const result = await store(usable);
       if (result) return result; // null = that store is not configured
@@ -244,7 +228,7 @@ function warnOnce() {
   if (warned) return;
   warned = true;
   console.warn(
-    "[guard] no shared rate-limit store configured (KV_REST_API_URL / UPSTASH_REDIS_REST_URL / SUPABASE_URL) - limits are per instance only",
+    "[guard] no shared rate-limit store (Redis not configured, SQLite unavailable) - limits are in-memory only",
   );
 }
 

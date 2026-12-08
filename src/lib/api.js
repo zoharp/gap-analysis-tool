@@ -71,7 +71,7 @@ export async function enrichCompany(url, signal) {
 
 /**
  * The admin area. Every call goes through one endpoint and carries either the
- * password (login, once) or the token it returned. Nothing here reaches Supabase
+ * password (login, once) or the token it returned. Nothing here reaches the database
  * directly — the service key is server-side only, and the anon key would read
  * nothing anyway, since RLS is on with no policies.
  */

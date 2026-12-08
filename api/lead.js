@@ -5,7 +5,8 @@
 // the endpoint still returns 200 so the tool keeps working; it just logs.
 // Configure at least one before you send traffic to this thing.
 //
-//   SUPABASE_URL + SUPABASE_SERVICE_KEY   → insert into public.gap_leads
+//   (always)                              → upsert into gap_leads in the
+//                                           local SQLite file (api/_db.js)
 //   LEAD_WEBHOOK_URL                      → POST JSON (Zapier / Make / Slack,
 //                                           or the Google Apps Script in
 //                                           google-sheet/ — see its README)
@@ -13,6 +14,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { captchaOk } from "./_captcha.js";
+import { upsertLead } from "./_db.js";
 import {
   DAY,
   HOUR,
@@ -31,55 +33,35 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
 const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
-async function toSupabase(lead) {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key) return { skipped: "supabase" };
-
-  // Upsert on session_id so the "started" post and the later "completed" post
-  // (with the score attached) collapse into a single row per assessment.
-  const r = await fetch(
-    `${url.replace(/\/$/, "")}/rest/v1/gap_leads?on_conflict=session_id`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        Prefer: "return=minimal,resolution=merge-duplicates",
-      },
-      body: JSON.stringify([
-        {
-          session_id: lead.sessionId,
-          stage: lead.stage || null,
-          email: lead.email,
-          name: lead.name || null,
-          company: lead.company || null,
-          role: lead.role || null,
-          website: lead.website || null,
-          company_brief: lead.companyBrief || null,
-          brief_confidence: lead.briefConfidence || null,
-          consent: lead.consent,
-          consent_at: lead.consentAt || null,
-          consent_version: lead.consentVersion || null,
-          score: lead.score,
-          band: lead.band,
-          audit_risk: lead.auditRisk,
-          annual_cost: lead.annualCost,
-          profile: lead.profile,
-          answers: lead.answers,
-          weakest: lead.weakest,
-          share_url: lead.shareUrl || null,
-          source: lead.source || null,
-          demo_clicked: lead.demoClicked,
-          demo_clicked_at: lead.demoClickedAt || null,
-          demo_placement: lead.demoPlacement || null,
-        },
-      ]),
-    },
-  );
-  if (!r.ok) throw new Error(`supabase ${r.status}: ${await r.text()}`);
-  return { ok: "supabase" };
+// Upsert on session_id so the "started" post and the later "completed" post
+// (with the score attached) collapse into a single row per assessment.
+async function toSqlite(lead) {
+  return upsertLead({
+    session_id: lead.sessionId,
+    stage: lead.stage || null,
+    email: lead.email,
+    name: lead.name || null,
+    company: lead.company || null,
+    role: lead.role || null,
+    website: lead.website || null,
+    company_brief: lead.companyBrief || null,
+    brief_confidence: lead.briefConfidence || null,
+    consent: lead.consent,
+    consent_at: lead.consentAt || null,
+    consent_version: lead.consentVersion || null,
+    score: lead.score,
+    band: lead.band,
+    audit_risk: lead.auditRisk,
+    annual_cost: lead.annualCost,
+    profile: lead.profile,
+    answers: lead.answers,
+    weakest: lead.weakest,
+    share_url: lead.shareUrl || null,
+    source: lead.source || null,
+    demo_clicked: lead.demoClicked,
+    demo_clicked_at: lead.demoClickedAt || null,
+    demo_placement: lead.demoPlacement || null,
+  });
 }
 
 async function toWebhook(lead) {
@@ -321,7 +303,7 @@ export default async function handler(req, res) {
   };
 
   const results = await Promise.allSettled([
-    toSupabase(lead),
+    toSqlite(lead),
     toWebhook(lead),
     toHubspot(lead),
   ]);
@@ -337,7 +319,7 @@ export default async function handler(req, res) {
 
   if (!delivered) {
     // Nothing configured, or everything failed. Log it so the lead is at least
-    // recoverable from Vercel's function logs.
+    // recoverable from the server log.
     console.warn("[lead] NOT DELIVERED TO ANY DESTINATION:", JSON.stringify(lead));
   }
 

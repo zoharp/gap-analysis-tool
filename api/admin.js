@@ -6,9 +6,9 @@
 // holds names, work emails, employers, their answers and their consent records.
 // Three things follow from that and none of them are optional.
 //
-//   1. The service key never leaves the server. The browser talks to this
-//      function; this function talks to Supabase. There is no anon-key path and
-//      RLS stays enabled with no policies, so a leaked anon key reads nothing.
+//   1. The database never leaves the server. The browser talks to this
+//      function; this function reads the SQLite file (api/_db.js). There is no
+//      other path to the data.
 //   2. The password is compared in constant time and is never echoed back. A
 //      successful login mints a short-lived HMAC token instead, so the password
 //      itself is sent once per session rather than on every request.
@@ -16,13 +16,14 @@
 //      everything else (api/_guard.js). A password is only as good as the
 //      number of guesses allowed against it.
 //
-// Set ADMIN_PASSWORD in Vercel → Settings → Environment Variables. With it
+// Set ADMIN_PASSWORD as a secret (`fly secrets set ADMIN_PASSWORD=...`). With it
 // unset this endpoint answers 503 to everything, including login — an admin
 // screen that is reachable but unconfigured is worse than one that is not
 // there, because it looks like it is protecting something.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { leadPdf, listLeads, reportCosts } from "./_db.js";
 import { HOUR, clientIp, envInt, limit, originOk, tooMany, wrongOrigin } from "./_guard.js";
 
 export const config = { maxDuration: 30 };
@@ -34,14 +35,9 @@ const TOKEN_TTL_SEC = 8 * 3600;
 // The list is a table on screen; anything past this is a scroll nobody does.
 const PAGE_SIZE = 100;
 
-// Columns added after the first release. PostgREST rejects the *entire* select
-// if one name is unknown, so naming these unconditionally would black out the
-// whole screen on a database that has not had schema.sql re-run — the drift
-// failure CLAUDE.md warns about, in read form. They are dropped and retried
-// instead, so an un-migrated table costs you the columns, not the page.
-const OPTIONAL_COLUMNS = ["report_cost_usd", "report_input_tokens", "report_output_tokens"];
-
-// Columns the list returns. `report_pdf` is deliberately absent — it is base64
+// Columns the list returns. Every one exists, because api/_db.js adds any
+// missing column when it opens the file — the PostgREST "drop and retry on
+// 42703" dance is no longer needed. `report_pdf` is deliberately absent — it is base64
 // and would make a 100-row page tens of megabytes. It is fetched one row at a
 // time by the `pdf` action instead.
 const LIST_COLUMNS = [
@@ -68,29 +64,13 @@ const LIST_COLUMNS = [
   "demo_placement",
   "report_pdf_name",
   "report_pdf_bytes",
-  ...OPTIONAL_COLUMNS,
+  "report_cost_usd",
+  "report_input_tokens",
+  "report_output_tokens",
 ];
-
-const BASE_COLUMNS = LIST_COLUMNS.filter((c) => !OPTIONAL_COLUMNS.includes(c));
 
 function json(res, status, body) {
   res.status(status).json(body);
-}
-
-function supabase(path, init = {}) {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key) return null;
-  return fetch(`${url.replace(/\/$/, "")}/rest/v1/${path}`, {
-    ...init,
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-      ...(init.headers || {}),
-    },
-    signal: AbortSignal.timeout(20000),
-  });
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────
@@ -134,60 +114,27 @@ function verify(token, secret) {
 
 // ── Actions ─────────────────────────────────────────────────────────────────
 
-async function list(res, body) {
-  const params = new URLSearchParams();
-  params.set("order", "created_at.desc");
-  params.set("limit", String(PAGE_SIZE));
-  if (Number.isInteger(body?.offset) && body.offset > 0) {
-    params.set("offset", String(Math.min(body.offset, 10000)));
-  }
-
+function list(res, body) {
+  const offset = Number.isInteger(body?.offset) && body.offset > 0 ? Math.min(body.offset, 10000) : 0;
   // Free text, but it never reaches a model and never reaches SQL as SQL —
-  // PostgREST takes it as a value in a parameterised filter. Commas and
-  // parentheses are the two characters that would break OUT of the `or=(…)`
-  // grouping, so they go.
-  const q = typeof body?.q === "string" ? body.q.trim().slice(0, 80).replace(/[(),*]/g, " ") : "";
-  if (q) {
-    params.set("or", `(email.ilike.*${q}*,company.ilike.*${q}*,name.ilike.*${q}*)`);
-  }
-  if (body?.completedOnly === true) params.set("stage", "eq.completed");
-  if (body?.withReport === true) params.set("report_pdf_name", "not.is.null");
+  // listLeads() binds it as a parameter and escapes LIKE's wildcards.
+  const q = typeof body?.q === "string" ? body.q.trim().slice(0, 80) : "";
 
-  const fetchPage = async (columns) => {
-    params.set("select", columns.join(","));
-    return supabase(`gap_leads?${params}`, { headers: { Prefer: "count=estimated" } });
-  };
-
-  let r = await fetchPage(LIST_COLUMNS);
-  if (!r) return json(res, 503, { error: "Supabase is not configured on the server." });
-
-  // 42703 is Postgres' undefined_column. Retry once without the columns added
-  // after the first release rather than failing the whole screen.
-  if (r.status === 400) {
-    const detail = await r.text();
-    if (detail.includes("42703")) {
-      console.warn("[admin] gap_leads is missing newer columns - re-run supabase/schema.sql");
-      r = await fetchPage(BASE_COLUMNS);
-    } else {
-      console.error("[admin] list failed:", r.status, detail);
-      return json(res, 502, { error: "Could not read the leads table." });
-    }
-  }
-
-  if (!r.ok) {
-    console.error("[admin] list failed:", r.status, await r.text());
-    return json(res, 502, { error: "Could not read the leads table." });
-  }
-
-  const rows = await r.json();
-  const range = r.headers.get("content-range") || "";
-  const total = Number(range.split("/")[1]);
+  const page = listLeads({
+    columns: LIST_COLUMNS,
+    limit: PAGE_SIZE,
+    offset,
+    q,
+    completedOnly: body?.completedOnly === true,
+    withReport: body?.withReport === true,
+  });
+  if (!page) return json(res, 503, { error: "The lead store is not available on the server." });
 
   return json(res, 200, {
-    rows,
-    total: Number.isFinite(total) ? total : rows.length,
+    rows: page.rows,
+    total: page.total,
     pageSize: PAGE_SIZE,
-    costs: await spend(),
+    costs: spend(),
   });
 }
 
@@ -195,41 +142,22 @@ async function list(res, body) {
  * The spend figures for the header. Never throws — a failed aggregate should
  * cost you the totals line, not the list of leads underneath it.
  */
-async function spend() {
+function spend() {
   try {
-    const r = await supabase("rpc/gap_report_costs", { method: "POST", body: "{}" });
-    if (!r || !r.ok) {
-      if (r) console.error("[admin] cost totals failed:", r.status, await r.text());
-      return null;
-    }
-    // The function returns a one-row table, so PostgREST sends an array.
-    const [row] = await r.json();
-    return row ?? null;
+    return reportCosts();
   } catch (err) {
     console.error("[admin] cost totals failed:", err?.message || err);
     return null;
   }
 }
 
-async function pdf(res, body) {
+function pdf(res, body) {
   const sessionId = typeof body?.sessionId === "string" ? body.sessionId.trim().slice(0, 80) : "";
   if (!sessionId) return json(res, 400, { error: "No record specified." });
 
-  const params = new URLSearchParams({
-    select: "report_pdf,report_pdf_name,report,company,email,created_at",
-    session_id: `eq.${sessionId}`,
-    limit: "1",
-  });
-
-  const r = await supabase(`gap_leads?${params}`);
-  if (!r) return json(res, 503, { error: "Supabase is not configured on the server." });
-  if (!r.ok) {
-    console.error("[admin] pdf fetch failed:", r.status, await r.text());
-    return json(res, 502, { error: "Could not read that record." });
-  }
-
-  const row = (await r.json())[0];
-  if (!row) return json(res, 404, { error: "No such record." });
+  const row = leadPdf(sessionId);
+  if (!row) return json(res, 503, { error: "The lead store is not available on the server." });
+  if (row.missing) return json(res, 404, { error: "No such record." });
   if (!row.report_pdf) {
     // Distinguish the two "no PDF" cases: an assessment that was abandoned
     // before the memo, versus one where the render itself failed. They need
@@ -301,8 +229,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    if (body?.action === "list") return await list(res, body);
-    if (body?.action === "pdf") return await pdf(res, body);
+    if (body?.action === "list") return list(res, body);
+    if (body?.action === "pdf") return pdf(res, body);
     return json(res, 400, { error: "Unknown action." });
   } catch (err) {
     console.error("[admin] failed:", err?.message || err);

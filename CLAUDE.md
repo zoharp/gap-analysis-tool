@@ -57,12 +57,14 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
    do not reintroduce per-answer generation. Pain statements are pre-written per
    option in `src/data/questions.js`.
 
-5. **The report must finish inside the serverless timeout.** `maxDuration` is 60s
-   (the Vercel Hobby ceiling). At ~2,400 output tokens the memo takes ~37s; at
-   ~5,700 it took 83s and was killed mid-stream. If you add sections to
+5. **Keep the report near 40 seconds.** At ~2,400 output tokens the memo takes
+   ~37s. On Vercel the 60s `maxDuration` killed a ~5,700-token memo at 83s
+   mid-stream; Fly has no such ceiling, but a prospect watching a cursor for
+   80s is a lost prospect all the same. If you add sections to
    `src/lib/prompt.js`, re-measure end-to-end before shipping — the length
    discipline paragraph and the capped table row counts are load-bearing, not
-   stylistic.
+   stylistic. (`export const config = { maxDuration }` in the handlers is now
+   ignored; it is left in place as the stated budget.)
 
 6. **`/api/enrich` fetches a user-supplied URL, so the SSRF guard is
    load-bearing.** Every hop is validated against a private-address blocklist
@@ -76,7 +78,8 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
    holds *placeholder estimates*. The UI says "typical range we see", which is a
    defensible qualitative claim. Never relabel it as survey, study, or industry
    data without real numbers behind it. The replacement query is at the bottom of
-   `supabase/schema.sql`.
+   `supabase/schema.sql` (Postgres syntax — SQLite has no `percentile_cont`, so
+   compute the median in JS over the rows).
 
 8. **Keep the disclaimer.** `src/components/SiteFooter.jsx` (every screen) and
    the bottom of `src/screens/Results.jsx` state this is a self-reported
@@ -91,7 +94,8 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 
 10. **No permission-asking on routine work.** Local, reversible changes — edits,
    fixes, refactors, running tests and builds — just do them and report. Deploys
-   (`vercel --prod`), pushes and anything destructive still stop and ask.
+   (`fly deploy`, `fly secrets set`), pushes and anything destructive still
+   stop and ask.
 
 11. **Bump the version and write release notes on every change.** See
     § Versioning below. `release_notes.json` is the changelog; skipping an entry
@@ -105,14 +109,20 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
     wording without bumping `CONSENT_VERSION`**: the version is the only thing
     that tells us what an old row actually agreed to.
 
-13. **Abuse limits go through `api/_guard.js`, never a local `Map`.** Vercel runs
-    several instances of each function, so a per-process counter is one bucket
-    per warm lambda and scaling alone defeats it — all three routes previously
-    had exactly that. `limit()` writes to `public.gap_rate_limits` via the
-    `gap_rate_hit()` function, which increments and tests atomically, and falls
-    back to memory only when Supabase is unconfigured. The global daily buckets
+13. **Abuse limits go through `api/_guard.js`, never a local `Map`.** `limit()`
+    writes to `gap_rate_limits` in the SQLite file via `rateHit()` in
+    `api/_db.js`, which increments and tests atomically, and falls back to
+    memory only when the file cannot be opened. The global daily buckets
     (`report:global:day`, `enrich:global:day`) are the only hard bound on the
     Anthropic bill; do not remove them.
+
+14. **The lead store is one SQLite file on one machine.** `api/_db.js` owns the
+    schema and every query; `SQLITE_PATH` says where the file is (`/data/...`
+    on the Fly volume). Run **exactly one** server process — a second machine
+    is a second database with its own counters. Never add a `SELECT *` on
+    `gap_leads` to a list view, and never move the file outside the volume.
+    Supabase was removed in v3.1.19; do not reintroduce a network database
+    without a reason SQLite cannot meet.
 
 ---
 
@@ -121,7 +131,7 @@ means a `PRODUCT_META` entry, a `derivedRegulations` branch, and a review of eve
 Single-component project, so there is one version number: `package.json`.
 
 ### Current versions (update after every bump)
-- **App:** `3.1.18`
+- **App:** `3.1.20`
 
 **Bump the patch digit — the third one — and nothing else.** New feature, bug
 fix, styling, schema change: it is a patch. The owner's instruction, from
@@ -135,9 +145,9 @@ release note instead:
 - **Question ids and the `profile` shape** are encoded into share-link URLs and
   stored in `gap_leads.profile` / `.answers`. Renaming an id or changing the
   shape invalidates every link already sent and every stored row.
-- **A `gap_leads` column change** must ship with `schema.sql` re-run against
-  Supabase *before* the code deploys, or every lead is rejected (see the drift
-  gotcha below).
+- **A `gap_leads` column change** is one line in `LEAD_COLUMNS` in
+  `api/_db.js`; the next server start adds it to the existing file. Never
+  rename or drop a column there — SQLite migrations here are add-only.
 
 On every change:
 
@@ -146,8 +156,8 @@ On every change:
 3. Prepend an entry to `release_notes.json` — newest first, each line
    `<icon> **Bold label** — one sentence`. Icons: ✨ added, 🐛 fixed, 🔄 changed,
    ⚡ performance, 🗑️ removed.
-4. If `gap_leads` changed, update **both** `supabase/schema.sql` (including the
-   re-runnable migration block) **and** `SCHEMA.md`.
+4. If `gap_leads` changed, update **both** `LEAD_COLUMNS` in `api/_db.js`
+   **and** `SCHEMA.md`.
 
 ---
 
@@ -209,7 +219,7 @@ The captcha has three of its own, none of which need setting:
 
 | Var | Default | Effect |
 |---|---|---|
-| `CAPTCHA_SECRET` | derived | HMAC key. Unset, it is hashed from `SUPABASE_SERVICE_KEY`, `LEAD_WEBHOOK_TOKEN` or `ANTHROPIC_API_KEY` — whichever exists — so every lambda instance derives the same key with no configuration. Set it explicitly if you would rather not couple the two. |
+| `CAPTCHA_SECRET` | derived | HMAC key. Unset, it is hashed from `LEAD_WEBHOOK_TOKEN` or `ANTHROPIC_API_KEY` — whichever exists — so every lambda instance derives the same key with no configuration. Set it explicitly if you would rather not couple the two. |
 | `CAPTCHA_BITS` | 16 | Leading zero bits of work. Each extra bit doubles the cost to a bot *and* to the prospect; 18 is already ~700ms. Raise it only if you are actually being hit. |
 | `CAPTCHA_DISABLED` | — | `1` turns the check off entirely. |
 
@@ -225,7 +235,7 @@ Lower it if that is not an acceptable ceiling.
 is **not** the control; the password on `/api/admin` is. It just keeps an
 internal screen off the marketing asset a prospect is looking at.
 
-Set `ADMIN_PASSWORD` in Vercel → Settings → Environment Variables. **With it
+Set `ADMIN_PASSWORD` as a secret (`fly secrets set ADMIN_PASSWORD=…`, or `.env` locally). **With it
 unset the endpoint answers 503 to everything, including login** — an admin area
 that is reachable but unconfigured looks like it is protecting something when it
 is not, so it refuses to run at all instead.
@@ -233,9 +243,9 @@ is not, so it refuses to run at all instead.
 It is the one endpoint in the project that *reads*, which makes a mistake here a
 disclosure rather than a lost lead. Four things follow, and none are decorative:
 
-- **The service key never leaves the server.** The browser talks to
-  `/api/admin`; that function talks to Supabase. There is no anon-key path, and
-  RLS stays on with no policies, so an anon key would read nothing anyway.
+- **The database never leaves the server.** The browser talks to
+  `/api/admin`; that function reads the SQLite file. There is no other network
+  path to the data.
 - **Login mints an HMAC token; the password is sent once.** Signed with
   `ADMIN_PASSWORD` itself, so changing the password invalidates every token
   already issued. Eight-hour expiry, held in `sessionStorage`, so it dies with
@@ -244,58 +254,54 @@ disclosure rather than a lost lead. Four things follow, and none are decorative:
   A password is only as good as the number of guesses allowed against it.
 - **The list never selects `report_pdf`.** One row at a time, through the `pdf`
   action. See the base64 gotcha below for why.
-- **Columns added after the first release are dropped and retried.** PostgREST
-  rejects the *whole* select on one unknown name, so `OPTIONAL_COLUMNS` are
-  removed and the query re-run when Postgres answers `42703`. An un-migrated
-  database costs you those columns, not the entire screen — the read-side twin
-  of the drift gotcha below. Add new columns to that list, not just to
-  `LIST_COLUMNS`.
 
 The header shows spend — total, this month, today, mean per report — from the
-`gap_report_costs()` RPC. It is **deliberately unfiltered**: it answers "what has
+`reportCosts()` in `api/_db.js` (UTC day/month). It is **deliberately unfiltered**: it answers "what has
 this tool cost us", so it does not move when you type in the search box. A failed
 aggregate costs you the totals line and nothing else.
 
 The PDF opens in an `<iframe>` from a `blob:` URL — the browser's own viewer, no
 third-party script, and the bytes never leave the tab.
 
-### The counters need a shared store — and now there is one
+### The rate-limit store
 
-**Supabase is configured on this project, so `limit()` uses
-`public.gap_rate_limits` and every ceiling in the table above is real.** The
-paragraph below is kept for the case where it is not.
+`limit()` tries three stores and uses the first available:
 
-`limit()` tries three stores and uses the first configured:
+1. **Redis over REST** — only if `KV_REST_API_URL` / `UPSTASH_REDIS_REST_URL`
+   is set. Not configured; only worth it if the app ever runs on more than one
+   machine.
+2. **SQLite** — `gap_rate_limits` in the lead file. **This is what runs.** It
+   is a real shared ceiling because there is one process on one machine.
+3. **In-memory** — only when the file cannot be opened. Logs `[guard] no shared
+   rate-limit store` once; seeing that in production means the volume is
+   missing.
 
-1. **Redis over REST** — Upstash or Vercel KV (`KV_REST_API_URL` +
-   `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` + `..._TOKEN`). All buckets
-   go in one pipelined round trip; `INCR` + `EXPIRE … NX` is the whole fixed
-   window, and keys expire themselves so there is nothing to clean up. Cheapest
-   thing to turn on — prefer it unless Supabase is already in play.
-2. **Supabase** — `gap_rate_limits` + `gap_rate_hit()`, from `schema.sql`.
-   **This is what runs today.**
-3. **In-memory** — the fallback when neither is configured, which is now only
-   `vercel dev` without a `.env`.
-
-On the fallback the limits are real friction but **per instance**, so read every
-ceiling as "roughly N× this number", and in particular the global daily buckets
-do **not** bound the Anthropic bill. Cold starts log `[guard] no shared
-rate-limit store configured` once, so seeing that line in production means
-`SUPABASE_URL` has gone missing. A **spend limit on the API key in the Anthropic
-console** is worth having regardless — it is the only ceiling that does not
-depend on this project being correct.
+A **spend limit on the API key in the Anthropic console** is worth having
+regardless — it is the only ceiling that does not depend on this project being
+correct.
 
 ---
 
 ## Running it
 
 ```bash
-run_dev.bat          # kills old server, starts vercel dev on :3000, opens browser
+run_dev.bat          # kills old server, builds, starts server.js on :3000, opens browser
+npm run serve        # the same without the batch file: vite build && node server.js
 ```
 
-`vercel dev` serves the Vite UI **and** the `/api` routes together on port 3000.
-`npm run dev` is Vite-only on :5173 — the UI and scoring work, but `/api/report`
-and `/api/lead` 404, so there is no written report. Only use it for pure CSS work.
+`server.js` is a dependency-free Node server: it serves `dist/` and mounts every
+non-underscore `api/*.js` handler at `/api/<name>`, giving them the Vercel-style
+`req.body` and `res.status().json()` they were written against. It is the same
+process that runs on Fly, so local == production. It loads `.env` itself.
+
+Leads go to `data/gap-scanner.db` (gitignored — it holds real prospects' names
+and emails). Delete the file for a clean slate; it is recreated on start.
+
+`npm run dev` is Vite on :5173 with hot reload, proxying `/api` to :3000 — run
+`npm start` in a second terminal for the API. Use it for UI work.
+
+**`.env` also drives the live webhook.** If `LEAD_WEBHOOK_URL` is set, a test
+lead posted locally lands in the real Google Sheet. Comment it out while testing.
 
 `.env` (gitignored) needs `ANTHROPIC_API_KEY`. Nothing else is required to run.
 
@@ -313,8 +319,8 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | The report prompt | `src/lib/prompt.js` |
 | Model, effort, token cap | `api/report.js` |
 | Website scraping, SSRF guard, extraction schema | `api/enrich.js` |
-| Where leads go | `api/lead.js` |
-| Where the finished memo goes | `api/_sink.js` — a PATCH onto the existing lead row, called from `api/report.js` after `res.end()` |
+| Where leads go | `api/lead.js` → `upsertLead()` in `api/_db.js` |
+| Where the finished memo goes | `api/_sink.js` → `patchLead()`, an UPDATE onto the existing lead row, called from `api/report.js` before `res.end()` |
 | The report PDF layout | `api/_pdf.js` — hand-placed with pdf-lib, no browser involved |
 | The internal records screen | `src/screens/Admin.jsx` (at `#admin`) + `api/admin.js` |
 | Leads into a Google Sheet (no database) | `google-sheet/Code.gs` + its README — Apps Script behind `LEAD_WEBHOOK_URL` |
@@ -332,7 +338,10 @@ and `/api/lead` 404, so there is no written report. Only use it for pure CSS wor
 | Orcanos wordmark | `src/components/OrcanosLogo.jsx` (inline SVG) |
 | Legal footer + its links | `src/components/SiteFooter.jsx` |
 | Favicon, `theme-color`, OG tags | `index.html` |
-| Lead table columns | `supabase/schema.sql` **and** `SCHEMA.md` — keep both in step with `api/lead.js` |
+| Lead table columns, every query, the DB file | `api/_db.js` (`LEAD_COLUMNS`) **and** `SCHEMA.md` |
+| The HTTP server (static + /api) | `server.js` |
+| Fly config + deploy steps | `fly.toml`, `Dockerfile`, `FLY.md` |
+| One-time copy from the old Supabase | `scripts/import_supabase.mjs` (`npm run import:supabase`) |
 | Changelog | `release_notes.json` (newest entry first) |
 
 `legacy/` holds the v1 single-file app and its docs, for reference only. Nothing
@@ -533,22 +542,20 @@ explicitly instead of letting it inherit a washed-out grey.
   goes through that function, which substitutes what it can and drops the rest;
   the status emoji are intercepted earlier and drawn as coloured circles. Add a
   new glyph to the memo and check it survives the trip.
-- **`report_pdf` is base64 in a `text` column, deliberately.** PostgREST speaks
-  JSON, so a `bytea` round-trips as a hex string that is longer than base64 and
-  needs decoding at both ends — and the admin screen wants base64 anyway, since
-  that is what becomes a Blob in the browser. It is TOASTed out of line, so it
-  costs nothing on a query that does not select it. `api/admin.js` therefore
+- **`report_pdf` is base64 in a `TEXT` column, deliberately.** The admin
+  screen wants base64 anyway, since that is what becomes a Blob in the browser,
+  so storing it encoded means no conversion at either end. `api/admin.js`
   never selects it in the list (see `LIST_COLUMNS`); a 100-row page carrying the
   files would be tens of megabytes.
 - **Adding a lead destination must never block the user's report.** All
   destinations in `api/lead.js` run through `Promise.allSettled`, and a total
   failure still returns 200 and logs the lead. Keep that property.
-- **`api/lead.js`, `supabase/schema.sql` and `SCHEMA.md` drift silently.** Five
-  columns were once written by the code and absent from the table; Supabase
-  rejects the *whole* insert on an unknown column, so every lead was lost with
-  only a `[lead] NOT DELIVERED` log line to show for it. The `on_conflict=session_id`
-  upsert also needs the UNIQUE constraint on `session_id` — without it the second
-  post duplicates or errors. Change all three files together.
+- **The schema used to drift from the code; now it cannot.** Under Supabase,
+  five columns were once written by `api/lead.js` and absent from the table, and
+  every lead was rejected. The SQLite table is created and migrated by
+  `api/_db.js` from the same `LEAD_COLUMNS` the writes use, and the upsert's
+  `ON CONFLICT(session_id)` relies on the UNIQUE that list declares. Keep the
+  schema in that one place.
 - **A honeypot must not share a name with a real field.** `api/lead.js` used
   `body.website` as its honeypot while the form actively encourages filling the
   website field in — so every lead that supplied a URL got a cheerful `200` and
@@ -556,8 +563,8 @@ explicitly instead of letting it inherit a washed-out grey.
   another trap, grep the payload for the name first.
 - **The rate limit used to be per warm instance.** All three routes kept their
   own in-memory `Map`, which Vercel's own scaling defeats. They now share
-  `api/_guard.js` → `limit()`, backed by `public.gap_rate_limits`. The memory
-  path survives only as the no-Supabase fallback for `vercel dev`.
+  `api/_guard.js` → `limit()`, backed by `gap_rate_limits` in SQLite. The
+  memory path survives only for when the file cannot be opened.
 - **The captcha's signing key must be the same on every instance.** A random
   per-process secret would look fine locally and reject roughly every request in
   production, because the lambda that issued the token is rarely the one that
@@ -571,7 +578,8 @@ explicitly instead of letting it inherit a washed-out grey.
 - **`/api/report` now takes `email`, and it must stay out of the prompt.** It is
   read for exactly one purpose — the per-organisation quota key — and
   `cleanLead()` deliberately does not pick it up. Rule 3 still holds.
-- **Reading Vercel CLI output from Python needs an explicit encoding.** `vercel
+- **Reading Vercel CLI output from Python needs an explicit encoding** (retired
+  with `verify_deploy.py`, but true of any CLI that prints box-drawing). `vercel
   inspect` prints box-drawing characters; `subprocess.run(..., text=True)`
   decodes as cp1252 on Windows and dies with `UnicodeDecodeError` in a reader
   thread — the traceback appears but the call just returns empty, so it looks
@@ -654,73 +662,79 @@ console.log("#r=" + encodeState(profile, answers));
 
 On `vite preview` the results screen logs a failed `/api/lead` post and the memo
 stays in its "writing…" state — both expected, the API routes only exist under
-`vercel dev`. Everything else on that screen is local and renders (rule 2).
+`server.js`. Everything else on that screen is local and renders (rule 2).
 
 ---
 
 ## Deploying
 
+**Production runs on Fly.io since 2026-12-08.** `https://gap-analysis.orcanos.ai`
+→ app `orcanos-gap-scanner` (org `personal`, region `fra`, **one** machine,
+volume `gap_data` mounted at `/data`, Let's Encrypt certificate managed by Fly).
+`FLY.md` is the runbook: first-time setup, data upload, backup/restore, and the
+cutover record.
+
 ```bash
-deploy.bat           # build -> commit -> push -> vercel --prod -> verify live
-vercel --prod        # deploy only, no commit and no verification
+npm run build && npm audit     # must be clean / 0
+fly deploy                     # remote Docker build, replaces the machine in place
 ```
 
-`deploy.bat` gates on a clean `npm run build` before it touches git, so a broken
-build never reaches GitHub. After deploying it runs `verify_deploy.py`, which
-compares the Vite entry-bundle hash production serves against the one just built
-— a green `vercel --prod` is not proof the domain serves the new code. It also
-checks `/api/report`, `/api/lead` and `/api/enrich` answer 405 to a GET (proving
-the functions exist without spending an Anthropic call) and that `/og.png` is a
-200 PNG. Non-zero exit means the deploy did not land; the batch file says so
-instead of reporting success.
+Then verify — a green `fly deploy` proves the machine is healthy, not that the
+domain serves the new code:
 
-### Which URL is production
+```bash
+curl -s https://gap-analysis.orcanos.ai/ | grep -o 'assets/index-[^"]*\.js'   # must equal…
+ls dist/assets | grep 'index-.*js'                                             # …the local build
+curl -s -o /dev/null -w '%{http_code}' https://gap-analysis.orcanos.ai/api/report   # 405 = route mounted
+fly logs --no-tail | grep '\[db\]'                                              # sqlite ready at /data/…
+```
 
-**`https://gap-analysis.orcanos.ai` is the live public site.** `verify_deploy.py`
-tries, in order: `--url` if given, then `PUBLIC_DOMAINS`, then the aliases of the
-latest ready production deployment, then the raw deployment URL — taking the
-first that answers 200.
+The bundle hash only covers client code; for an `api/*.js`-only change, the
+`fly deploy` health check plus the 405 are the signal.
+
+**`deploy.bat` and `verify_deploy.py` are retired** (they deploy to and verify
+Vercel). `deploy.bat` exits immediately with a pointer to `fly deploy`. Do not
+run `vercel --prod`: SQLite cannot live on Vercel's read-only, per-instance
+filesystem, so a Vercel deploy goes green and stores no leads. The Vercel
+project is unused and can be deleted.
+
+### Things that must stay true on Fly
+
+- **One machine.** `fly.toml` pins `min_machines_running = 1` and
+  `auto_stop_machines = "off"`. A second machine is a second database and halves
+  every rate limit. Never `fly scale count 2`.
+- **The database lives on the volume.** `SQLITE_PATH=/data/gap-scanner.db`. The
+  volume survives deploys and restarts; the rest of the container does not.
+- **A deploy restarts the one machine**, so there are a few seconds of downtime
+  per deploy. A report streaming at that moment is cut off. Deploy at a quiet
+  hour.
+- **The client IP comes from `Fly-Client-IP`** (unforgeable), not the first
+  `X-Forwarded-For` entry.
+
+### Canonical URL
 
 `index.html` still advertises `gapscanner.orcanos.com` as `canonical` and
 `og:url`, and **that domain does not resolve**. Until it exists, LinkedIn and
-Google are being pointed at a dead host. Either add the DNS or repoint
-`index.html` at `gap-analysis.orcanos.ai`; also update `PUBLIC_DOMAINS` in
-`verify_deploy.py` if the canonical domain changes.
-
-### Never verify against the per-deployment URL
-
-The URL `vercel --prod` prints
-(`gap-analysis-tool-<hash>-zohars-projects-….vercel.app`) is covered by **Vercel
-Deployment Protection** and answers `302 → vercel.com/sso-api` to anything
-unauthenticated. Verifying against it looks exactly like a hung deploy: the
-poller reported "no response" for the full 300s while the deploy had in fact
-succeeded. That is why the verifier resolves aliases via `vercel inspect`, does
-**not** follow redirects (following the SSO redirect returns a 200 login page
-with no bundle in it, which is worse than the 302), and treats a protected `/api`
-response as unverified rather than healthy.
-
-Note the entry-bundle hash only covers client code. A change confined to
-`api/*.js` produces an identical hash, so there the `vercel --prod` exit code is
-the real signal.
+Google are being pointed at a dead host. Repoint `index.html` at
+`gap-analysis.orcanos.ai`.
 
 ### Environment variables
 
-`.env` is local only and is never uploaded, so everything here has to be set in
-Vercel → Settings → Environment Variables as well.
+`.env` is local only. In production every one is a Fly secret
+(`fly secrets set NAME=value` — this restarts the machine, no redeploy needed).
+`PORT` and `SQLITE_PATH` are plain env in `fly.toml`.
 
 | Var | Without it |
 |---|---|
 | `ANTHROPIC_API_KEY` | `/api/report` 500s. No written memo, no PDF; the score still renders (rule 2). |
-| `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` | No leads stored, no memo, no PDF, and the admin screen has nothing to show. Rate limits fall back to per-instance. |
 | `ADMIN_PASSWORD` | `#admin` renders but `/api/admin` refuses everything with 503. |
-| `LEAD_WEBHOOK_URL` (+ `_TOKEN`) | Optional. The Google Sheet mirror stops; Supabase is unaffected. |
+| `SQLITE_PATH` | Defaults to `./data/gap-scanner.db`. If the file cannot be opened: no leads stored, no memo, no PDF, empty admin screen, in-memory rate limits. |
+| `LEAD_WEBHOOK_URL` (+ `_TOKEN`) | Optional. The Google Sheet mirror stops; SQLite is unaffected. **Also read locally from `.env`** — a local test lead lands in the real sheet. |
 | `HUBSPOT_TOKEN` | Optional. No CRM contact is created. |
 
-With no destination at all, leads appear only in the function log as
-`[lead] NOT DELIVERED TO ANY DESTINATION`.
-
-**Re-run `supabase/schema.sql` before deploying a release that adds a column.**
-It is safe to re-run; the migration block is guarded.
+Set on Fly today: `ANTHROPIC_API_KEY`, `ADMIN_PASSWORD`, `LEAD_WEBHOOK_URL`,
+`LEAD_WEBHOOK_TOKEN`. `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` are read only by
+`npm run import:supabase`; remove them from `.env` once Supabase is cancelled.
 
 ### What a report costs
 
@@ -743,6 +757,14 @@ To reduce it: drop `effort` to `"low"`, or switch `MODEL` to `claude-sonnet-5`.
 ---
 
 ## Open items
+
+- **Rewrite `deploy.bat` + `verify_deploy.py` for Fly** (build → commit →
+  `fly deploy` → the bundle-hash and 405 checks in § Deploying). Until then
+  `deploy.bat` refuses to run and you deploy with plain `fly deploy`.
+- **Decommission the old stack:** delete the Vercel project (and `vercel.json`),
+  cancel Supabase once you no longer want it as a fallback.
+- **No automated backup off Fly.** Fly keeps 5 daily volume snapshots; a copy
+  outside Fly (`fly ssh sftp get /data/gap-scanner.db`) is manual.
 
 - Nothing emails the report, though the gate copy promises it. Either wire it
   into the webhook destination or soften the copy.

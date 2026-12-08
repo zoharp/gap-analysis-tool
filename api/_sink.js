@@ -19,13 +19,8 @@
 // Rule 3 still holds: this text came out of the model, it never goes back in.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { patchLead } from "./_db.js";
 import { pdfFilename, renderReportPdf } from "./_pdf.js";
-
-// The report call has already spent ~37s of its 60s budget by the time we get
-// here, and this now runs inside the response window, so it has to be small
-// enough that it can never be the thing that hits maxDuration. 37s of memo,
-// ~60ms of PDF and 10s worst case here still leaves headroom.
-const DELIVER_TIMEOUT_MS = 10000;
 
 // Headroom rather than a real limit — the memo is ~10KB. It exists so a runaway
 // generation cannot post something a destination will reject outright.
@@ -36,34 +31,11 @@ const MAX_REPORT_CHARS = 40000;
 const MAX_PDF_BYTES = 400 * 1024;
 
 /**
- * PATCH, not the upsert api/lead.js uses. An upsert here would insert a bare
- * row if the lead post never landed, and that row would violate `email not
- * null`; a PATCH that matches nothing is a no-op, which is the right failure
- * for a share-link visitor who was never a lead.
+ * An UPDATE, not the upsert api/lead.js uses. An upsert here would insert a
+ * bare row if the lead post never landed, and that row would violate `email not
+ * null`; an UPDATE that matches nothing is a no-op, which is the right failure
+ * for a share-link visitor who was never a lead. See patchLead() in _db.js.
  */
-async function patchLead(sessionId, patch) {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key) return { skipped: "supabase" };
-
-  const r = await fetch(
-    `${url.replace(/\/$/, "")}/rest/v1/gap_leads?session_id=eq.${encodeURIComponent(sessionId)}`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        Prefer: "return=minimal",
-      },
-      body: JSON.stringify(patch),
-      signal: AbortSignal.timeout(DELIVER_TIMEOUT_MS),
-    },
-  );
-  if (!r.ok) throw new Error(`supabase ${r.status}: ${await r.text()}`);
-  return { ok: "supabase" };
-}
-
 /**
  * Render the PDF. Returns null rather than throwing: a memo stored without its
  * file is still a readable row on the admin screen — and the memo is what the
@@ -102,12 +74,13 @@ export async function deliverReport({ sessionId, email, report, meta, cost }) {
 
   const pdf = await buildPdf({ ...meta, email }, markdown);
 
-  // Supabase only. The Google Sheet destination is not a target here: a base64
+  // The SQLite store only. The Google Sheet destination is not a target here: a base64
   // PDF is neither readable in a cell nor within Sheets' 50,000-character
   // limit, and splitting the memo across two stores means two answers to
   // "what did we tell them". api/lead.js still posts the lead itself to both.
+  // A local write takes milliseconds, so the old 10s network timeout is gone.
   const [result] = await Promise.allSettled([
-    patchLead(sessionId, { report: markdown, ...(pdf || {}), ...(cost || {}) }),
+    (async () => patchLead(sessionId, { report: markdown, ...(pdf || {}), ...(cost || {}) }))(),
   ]);
 
   if (result.status === "rejected") {
@@ -116,7 +89,7 @@ export async function deliverReport({ sessionId, email, report, meta, cost }) {
     return 0;
   }
   if (result.value?.skipped) {
-    console.warn("[report] Supabase is not configured - memo not stored");
+    console.warn("[report] lead store unavailable - memo not stored");
     return 0;
   }
   if (!pdf) console.warn(`[report] memo stored without a PDF for session ${sessionId}`);

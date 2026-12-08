@@ -42,7 +42,7 @@ resets this line back to empty, which has already happened once here, and an ope
 endpoint that looks healthy is worse than a closed one that obviously is not.
 
 To rotate it later: change it here, redeploy the script (step 4's note about
-**Manage deployments**), and update `LEAD_WEBHOOK_TOKEN` on Vercel. Leads posted
+**Manage deployments**), and update `LEAD_WEBHOOK_TOKEN` on Fly (`fly secrets set`). Leads posted
 in between are rejected, so do the two together.
 
 **4. Deploy it.** **Deploy → New deployment → Type: Web app**, then:
@@ -63,13 +63,11 @@ on the way. It is your own script in your own sheet — **Advanced → Go to
 
 Copy the **Web app URL**. It ends in `/exec`.
 
-**5. Point the app at it.** Vercel → the project → **Settings → Environment
-Variables**. Add, for Production (and Preview if you want test data separated
-into a second sheet):
+**5. Point the app at it.** Set both as Fly secrets (and in `.env` if you want
+local runs to post too — remember those then land in the real sheet):
 
 ```
-LEAD_WEBHOOK_URL   = https://script.google.com/macros/s/AKfy…/exec
-LEAD_WEBHOOK_TOKEN = 8f3c1a9e77b24d6e
+fly secrets set LEAD_WEBHOOK_URL=https://script.google.com/macros/s/AKfy…/exec LEAD_WEBHOOK_TOKEN=8f3c1a9e77b24d6e
 ```
 
 Two separate variables on purpose. The token travels in the POST **body**, not on
@@ -77,8 +75,8 @@ the end of the URL, so the URL on its own is useless to anyone who ever sees it.
 `?token=` on the URL still works if something can only send you a URL, but do not
 use it here.
 
-**6. Redeploy.** Env vars are read at build time, so `vercel --prod` (or
-`deploy.bat`) once more, then run one assessment end to end and watch the row
+**6. Check it.** `fly secrets set` restarts the machine with the new values by
+itself — no redeploy needed. Run one assessment end to end and watch the row
 appear.
 
 ---
@@ -126,12 +124,12 @@ earlier one captured.
 Who can see what, and why.
 
 **The webhook URL never reaches a browser.** It is read from `process.env` inside
-`api/lead.js`, which runs server-side on Vercel. It is not a `VITE_` variable, so
+`api/lead.js`, which runs server-side on the Fly server. It is not a `VITE_` variable, so
 Vite cannot inline it into the bundle (rule 1 in `CLAUDE.md`). Nothing in `dist/`
 mentions `script.google.com`. A prospect viewing source, or intercepting their
 own traffic, sees a POST to `/api/lead` on our own domain and nothing else.
 
-**It cannot be sniffed in transit.** Vercel → Apps Script is HTTPS, so URL, token
+**It cannot be sniffed in transit.** Server → Apps Script is HTTPS, so URL, token
 and lead body are all inside TLS. There is no browser involved in that hop and no
 proxy to intercept it.
 
@@ -149,8 +147,8 @@ correctable, and not a disclosure.
 
 **Failures are no longer silent.** Apps Script always answers HTTP 200, so a bad
 token used to look identical to success. `toWebhook` now reads the response body
-and treats `{ok:false}` as a thrown failure, which lands in the Vercel function
-log as `[lead] delivery failed: webhook rejected: …`.
+and treats `{ok:false}` as a thrown failure, which lands in the server log
+(`fly logs`) as `[lead] delivery failed: webhook rejected: …`.
 
 **The one exposure I cannot fix from here: file sharing on the spreadsheet
 itself.** That is a different thing from the deployment setting, and it is the
@@ -168,8 +166,8 @@ access to the sheet does not depend on how the file is shared.
 ## Limits, and when to stop using this
 
 - **Failure detail is thin.** `api/lead.js` now catches an explicit `{ok:false}`
-  and logs it, so a bad token or a rejected write does show up in the Vercel
-  function log. Anything Google swallows before the script runs — an exhausted
+  and logs it, so a bad token or a rejected write does show up in the server
+  log (`fly logs`). Anything Google swallows before the script runs — an exhausted
   quota, a revoked authorisation — still looks like success. If rows stop
   appearing, the full story is in the script editor under **View → Executions**.
 - **Quota.** Apps Script allows roughly 20,000 URL-fetch-free executions a day on
@@ -178,10 +176,10 @@ access to the sheet does not depend on how the file is shared.
 - **A sheet is not a CRM.** No dedupe across sessions (the same person assessing
   twice on different days is two rows, by design — each is a separate
   assessment), no access control finer than sharing the file, and consent data
-  sitting in a file anyone with the link can read. Once this is carrying real
-  volume, switch on Supabase — `supabase/schema.sql` is already written and
-  `api/lead.js` already knows how to write to it. Both can run at once; they are
-  independent destinations and neither blocks the other.
+  sitting in a file anyone with the link can read. The SQLite store on the
+  server is the system of record (every lead, memo and PDF, readable at
+  `#admin`); the sheet is a convenience mirror. Both run at once and neither
+  blocks the other.
 - **Personal data lives here.** Name, work email, company and their answers. See
   the file-sharing point under **Security** above, and remember `consentVersion`
   on each row is the only record of which wording that person actually agreed to.

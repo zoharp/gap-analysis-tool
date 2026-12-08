@@ -1,3 +1,10 @@
+-- ═════════════════════════════════════════════════════════════════════════════
+-- RETIRED in v3.1.19. The lead store is now a SQLite file; its schema lives in
+-- api/_db.js (LEAD_COLUMNS) and is created automatically. Nothing runs this
+-- file. It is kept as the record of the old Supabase table and for
+-- scripts/import_supabase.mjs, which reads that table one last time.
+-- ═════════════════════════════════════════════════════════════════════════════
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Lead store for the Orcanos Gap Scanner.
 --

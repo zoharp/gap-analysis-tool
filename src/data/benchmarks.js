@@ -7,7 +7,7 @@
 // a qualitative claim you can stand behind — do NOT relabel them as research
 // or survey data without real data behind them.
 //
-// Once /api/lead is writing to Supabase you will have a real distribution:
+// Every lead is stored in the SQLite gap_leads table, so there is a real distribution:
 // replace `typical` with the median score for each segment and flip
 // BENCHMARK_SOURCE to describe the sample.
 // ─────────────────────────────────────────────────────────────────────────────

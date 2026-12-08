@@ -8,6 +8,12 @@ dist
 .env.local
 .env.*.local
 
+# The SQLite lead store - real prospects' names and emails. Never commit.
+data/
+*.db
+*.db-wal
+*.db-shm
+
 # Claude Code session state (machine-specific permission allowlists)
 .claude/settings.local.json
 .claude/settings.json

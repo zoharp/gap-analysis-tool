@@ -310,10 +310,9 @@ export default async function handler(req, res) {
   // and "it should work in production" is not a thing to find out in production.
   //
   // The cost of doing it here is that the request stays open for the render
-  // plus the write (~1.5s). The client has already received and rendered every
-  // token, so all the prospect sees is the streaming cursor blinking a moment
-  // longer. The write is capped by DELIVER_TIMEOUT_MS in _sink.js, which keeps
-  // the worst case comfortably inside the 60s maxDuration.
+  // plus the write (~60ms of PDF and a local SQLite write). The client has
+  // already received and rendered every token, so all the prospect sees is the
+  // streaming cursor blinking a moment longer.
   //
   // Reached on the failure path too: a memo that was cut off is still the memo
   // the prospect read, and a truncated one on the record is a signal in itself.

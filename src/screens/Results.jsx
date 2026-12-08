@@ -75,7 +75,7 @@ export default function Results({
   // Everything the destination needs to complete the record. Held in one place
   // because it is posted twice: once when this screen mounts, and again if the
   // prospect clicks through to book. The second post must carry it all - the
-  // Supabase upsert writes every column it is given, so omitting these would
+  // SQLite upsert writes every column it is given, so omitting these would
   // blank the score on the row we already wrote.
   const leadSnapshot = useMemo(
     () => ({

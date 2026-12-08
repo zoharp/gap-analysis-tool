@@ -1,5 +1,30 @@
 [
   {
+    "version": "3.1.20",
+    "date": "2026-12-08",
+    "changes": [
+      "🔄 **Production moved to Fly.io** - `gap-analysis.orcanos.ai` now serves from the `orcanos-gap-scanner` app (Frankfurt, one always-on machine, database on an encrypted volume with daily snapshots, Let's Encrypt certificate managed by Fly). Verified on the live domain: same bundle as the local build, API routes mounted, http redirects to https.",
+      "🔄 **All 13 Supabase leads migrated** - copied with their original dates and the 3 stored PDFs, integrity-checked, and uploaded before the DNS switch. Supabase received nothing after the cutover, so no lead was lost; new leads are already arriving through Fly.",
+      "🗑️ **`deploy.bat` retired** - it now exits immediately with a pointer to `fly deploy`, because a Vercel deploy would go green and store no leads. `verify_deploy.py` is retired with it until both are rewritten for Fly.",
+      "🔄 **Documentation rewritten for the new stack** - `FLY.md` is now the operations runbook (deploy, logs, backup, restore, rollback, cutover record); `README.md`, `CLAUDE.md`, `.env.example` and the Google Sheet guide no longer describe Vercel or Supabase as live.",
+      "🔄 **Report-length rule restated** - Fly has no 60-second function ceiling, but the ~40-second memo budget stays: it is what the prospect waits through."
+    ]
+  },
+  {
+    "version": "3.1.19",
+    "date": "2026-12-07",
+    "changes": [
+      "🔄 **Leads are stored in a local SQLite file instead of Supabase** - `api/_db.js` holds the schema, the migration and every query (lead upsert, memo update, admin list / PDF / spend totals, rate-limit counters), using Node's built-in `node:sqlite`, so there is no database service to pay for and no native module to build.",
+      "✨ **`server.js` - one Node process serves the UI and the `/api` routes** - the existing handlers run unchanged, with the same security headers `vercel.json` set. `npm run serve` locally, and the same process runs on Fly.",
+      "✨ **Fly.io deployment files** - `Dockerfile`, `fly.toml` (one always-on machine, the database on a `/data` volume, `/healthz` check) and `FLY.md` with the first-deploy, data-upload and backup steps.",
+      "✨ **`npm run import:supabase`** - copies every existing `gap_leads` row into the SQLite file, keeping the original dates; safe to re-run. All 13 existing leads have been copied.",
+      "🔄 **The schema can no longer drift from the code** - the table is created and migrated from the same column list the writes use, so adding a column is one line and there is no `schema.sql` to remember to re-run. `supabase/schema.sql` is kept only as a record.",
+      "🔄 **Client IP comes from `Fly-Client-IP` when present** - the first `X-Forwarded-For` entry can be forged by the caller, Fly's own header cannot, and the per-IP quotas key on it.",
+      "🔄 **`run_dev.bat` builds and starts `server.js`** instead of `vercel dev`, so the Vercel CLI is no longer needed to run the whole tool locally.",
+      "🔄 **Not deployable to Vercel any more** - SQLite needs a persistent disk. Production stays on the previous Vercel + Supabase build until the Fly cutover in `FLY.md`."
+    ]
+  },
+  {
     "version": "3.1.18",
     "date": "2026-08-04",
     "changes": [

@@ -3,18 +3,18 @@
  * Orcanos Gap Scanner — Google Sheet lead sink
  *
  * This is NOT part of the deployed app. It is an Apps Script bound to a Google
- * Sheet; its web-app URL goes in the LEAD_WEBHOOK_URL env var on Vercel and
+ * Sheet; its web-app URL goes in the LEAD_WEBHOOK_URL env var on the server (Fly secret) and
  * api/lead.js POSTs each lead to it. See README.md in this folder for setup.
  *
  * The one thing it has to get right: api/lead.js posts TWICE per assessment —
  * once as `stage: "started"` when the details form is submitted, and again as
  * `stage: "completed"` with the score attached. Both carry the same sessionId.
- * Supabase collapses them with an upsert on session_id; this script does the
+ * The SQLite store collapses them with an upsert on session_id; this script does the
  * same by hand, so one prospect is one row, not two.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-// Must match the LEAD_WEBHOOK_TOKEN env var on Vercel.
+// Must match the LEAD_WEBHOOK_TOKEN env var on the server (Fly secret).
 //
 // Empty means the script REFUSES EVERYTHING, not that it accepts everything.
 // That is deliberate: pasting an updated version of this file over a working
@@ -74,7 +74,7 @@ function doPost(e) {
 
     if (!lead || !lead.email) return reply({ ok: false, error: "no email" });
 
-    // Two Vercel instances can post at the same moment. Without the lock they
+    // Two requests can post at the same moment. Without the lock they
     // can both read the same lastRow and one overwrites the other.
     var lock = LockService.getScriptLock();
     lock.waitLock(25000);
@@ -86,7 +86,7 @@ function doPost(e) {
     }
   } catch (err) {
     // Apps Script cannot return a non-200 status, but api/lead.js reads this
-    // body and treats {ok:false} as a failure, so it does surface in the Vercel
+    // body and treats {ok:false} as a failure, so it does surface in the server
     // logs. The full detail stays here: View → Executions.
     console.error("lead failed: " + (err && err.message ? err.message : err));
     return reply({ ok: false, error: "write failed" });
